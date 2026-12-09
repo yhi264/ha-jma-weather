@@ -1,0 +1,29 @@
+"""予報の日ごとの変化（イベント jma_weather_forecast の changes）。"""
+from __future__ import annotations
+
+import datetime as dt
+
+FIELDS = ("condition", "pop_max", "temp_max", "temp_min")
+
+
+def diff_days(prev_days: list[dict], curr_days: list[dict], today: dt.date) -> list[dict]:
+    """前回と今回の両方にある日について、変わった項目の前後を返す。
+
+    今日の降水確率（枠が減るだけで変わる）と、週間→短期に出どころが替わった日の降水確率は比べない。
+    """
+    prev = {d["date"]: d for d in prev_days}
+    today_s = today.isoformat()
+    out: list[dict] = []
+    for cur in sorted(curr_days, key=lambda d: d["date"]):
+        old = prev.get(cur["date"])
+        if old is None:
+            continue
+        for f in FIELDS:
+            if f == "pop_max" and (
+                cur["date"] == today_s or (old.get("source") == "week" and cur.get("source") == "short")
+            ):
+                continue
+            before, after = old.get(f), cur.get(f)
+            if before != after:
+                out.append({"date": cur["date"], "field": f, "before": before, "after": after})
+    return out
