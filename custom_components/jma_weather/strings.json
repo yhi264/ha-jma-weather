@@ -11,6 +11,6 @@
     }
   },
   "options": {
-    "step": {"init": {"title": "JMA Weather options", "data": {"scan_interval": "Update interval (seconds)"}}}
+    "step": {"init": {"title": "JMA Weather options", "data": {"scan_interval": "Update interval (seconds)", "amedas_station": "AMeDAS station"}, "data_description": {"amedas_station": "Auto uses the station of the temperature forecast. Missing elements are filled from nearby stations."}}}
   }
 }

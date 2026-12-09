@@ -11,6 +11,6 @@
     }
   },
   "options": {
-    "step": {"init": {"title": "JMA Weather オプション", "data": {"scan_interval": "更新間隔（秒）"}}}
+    "step": {"init": {"title": "JMA Weather オプション", "data": {"scan_interval": "更新間隔（秒）", "amedas_station": "アメダスの観測所"}, "data_description": {"amedas_station": "自動は予報の気温に使う観測所。無い項目は近くの観測所で補います"}}}
   }
 }
