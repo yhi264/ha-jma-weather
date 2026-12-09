@@ -106,3 +106,11 @@ PRODUCT_SHUYAKU = "VPWS50"  # 気象警報・注意報（R06）集約通報（�
 # HA イベント型
 EVENT_WARNING = "jma_weather_warning"
 EVENT_INFO = "jma_weather_info"
+
+# --- B: 天気予報 ---
+FORECAST_URL = "https://www.jma.go.jp/bosai/forecast/data/forecast/{office}.json"
+OVERVIEW_URL = "https://www.jma.go.jp/bosai/forecast/data/overview_forecast/{office}.json"
+FORECAST_AREA_URL = "https://www.jma.go.jp/bosai/forecast/const/forecast_area.json"
+WEEK_AREA_URL = "https://www.jma.go.jp/bosai/forecast/const/week_area.json"
+FORECAST_SCAN_INTERVAL = 600  # 秒（予報。オプションの scan_interval とは別）
+EVENT_FORECAST = "jma_weather_forecast"

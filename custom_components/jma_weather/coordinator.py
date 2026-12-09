@@ -19,11 +19,19 @@ from .const import (
     PRODUCT_FUKEN,
     PRODUCT_SHUYAKU,
     PRODUCT_TATSUMAKI,
+    EVENT_FORECAST,
     EVENT_INFO,
     EVENT_WARNING,
+    FORECAST_AREA_URL,
+    FORECAST_SCAN_INTERVAL,
+    FORECAST_URL,
+    OVERVIEW_URL,
     WARNING_FEED_URL,
+    WEEK_AREA_URL,
 )
 from .events import diff_info, diff_warnings, is_older, merge_info_last
+from .forecast_events import diff_days
+from .forecast_parse import parse_forecast, parse_overview, resolve_areas
 from .warning_r06 import parse_warnings_r06
 
 _LOGGER = logging.getLogger(__name__)
@@ -160,3 +168,86 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             )
         self._last = merge_info_last(self._last, data)
         return data
+
+
+class JmaForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """地点ごとの天気予報（短期・週間）と天気概況。新しい報で jma_weather_forecast を流す。"""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        session,
+        office_code: str,
+        class10_code: str,
+        class20_code: str,
+        area_name: str = "",
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"{DOMAIN}_forecast_{class20_code}",
+            update_interval=timedelta(seconds=FORECAST_SCAN_INTERVAL),
+        )
+        self._session = session
+        self._office_code = office_code
+        self._class10_code = class10_code
+        self._class20_code = class20_code
+        self._area_name = area_name
+        # 地域の表から決めた地域・地点（起動後の最初の取得で引く）
+        self._areas: dict[str, str] | None = None
+        # 前回の報（イベントの比較用。None は未取得）
+        self._last: dict[str, dict | None] = {"forecast": None, "overview": None}
+
+    def _now(self) -> dt.datetime:
+        return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
+
+    async def _fetch_json(self, url: str) -> Any:
+        async with self._session.get(
+            url, timeout=aiohttp.ClientTimeout(total=30)
+        ) as resp:
+            resp.raise_for_status()
+            return await resp.json(content_type=None)
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        try:
+            if self._areas is None:
+                fa = await self._fetch_json(FORECAST_AREA_URL)
+                wa = await self._fetch_json(WEEK_AREA_URL)
+                self._areas = resolve_areas(fa, wa, self._office_code, self._class10_code)
+            fc = parse_forecast(
+                await self._fetch_json(FORECAST_URL.format(office=self._office_code)), self._areas
+            )
+            ov = parse_overview(
+                await self._fetch_json(OVERVIEW_URL.format(office=self._office_code))
+            )
+        except Exception as err:  # noqa: BLE001
+            raise UpdateFailed(f"JMA forecast fetch failed: {err}") from err
+
+        base = {
+            "class10_code": self._class10_code,
+            "class20_code": self._class20_code,
+            "area_name": self._area_name,
+        }
+        fc, fc_new, fc_prev = self._take("forecast", fc)
+        if fc_new:
+            self.hass.bus.async_fire(EVENT_FORECAST, {
+                **base, "kind": "forecast", "report_datetime": fc["report_datetime"],
+                "days": fc["days"], "pop_slots": fc["pop_slots"],
+                "changes": diff_days(fc_prev["days"], fc["days"], self._now().date()),
+            })
+        ov, ov_new, _ = self._take("overview", ov)
+        if ov_new:
+            self.hass.bus.async_fire(EVENT_FORECAST, {
+                **base, "kind": "overview", "report_datetime": ov["report_datetime"],
+                "headline": ov["headline"], "text": ov["text"],
+            })
+        return {"forecast": fc, "overview": ov}
+
+    def _take(self, kind: str, cur: dict) -> tuple[dict, bool, dict | None]:
+        """前回と比べ、(使う報, イベントを流すか, 前回) を返す。古い報は前回を使う。"""
+        prev = self._last[kind]
+        if prev is not None and is_older(cur["report_datetime"], prev["report_datetime"]):
+            return prev, False, prev
+        self._last[kind] = cur
+        fire = prev is not None and cur["report_datetime"] != prev["report_datetime"]
+        return cur, fire, prev

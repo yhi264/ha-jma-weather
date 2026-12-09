@@ -9,9 +9,9 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
-    CONF_AREA_NAME, CONF_CLASS20, CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
+    CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
 )
-from .coordinator import JmaBosaiFeedCoordinator, JmaWarningCoordinator
+from .coordinator import JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaWarningCoordinator
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
 
@@ -22,6 +22,7 @@ class JmaRuntimeData:
 
     warning: JmaWarningCoordinator
     bosai: JmaBosaiFeedCoordinator
+    forecast: JmaForecastCoordinator
 
 
 type JmaConfigEntry = ConfigEntry[JmaRuntimeData]
@@ -54,7 +55,18 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     # ブロッキングしない async_refresh を使う（失敗時は bosai センサーが unavailable で自己回復）。
     await bosai.async_refresh()
 
-    entry.runtime_data = JmaRuntimeData(warning=warning, bosai=bosai)
+    # 天気予報（地点ごと）。取得に失敗しても entry は止めない
+    forecast = JmaForecastCoordinator(
+        hass,
+        session=session,
+        office_code=entry.data[CONF_OFFICE],
+        class10_code=entry.data.get(CONF_CLASS10, ""),
+        class20_code=entry.data[CONF_CLASS20],
+        area_name=entry.data.get(CONF_AREA_NAME, ""),
+    )
+    await forecast.async_refresh()
+
+    entry.runtime_data = JmaRuntimeData(warning=warning, bosai=bosai, forecast=forecast)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
