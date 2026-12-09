@@ -19,8 +19,11 @@ from .const import (
     PRODUCT_FUKEN,
     PRODUCT_SHUYAKU,
     PRODUCT_TATSUMAKI,
+    EVENT_INFO,
+    EVENT_WARNING,
     WARNING_FEED_URL,
 )
+from .events import diff_info, diff_warnings
 from .warning_r06 import parse_warnings_r06
 
 _LOGGER = logging.getLogger(__name__)
@@ -35,12 +38,18 @@ class JmaWarningCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         )
         self._session = session
         self._areas: set[str] = set()
+        self._area_names: dict[str, str] = {}
+        # 前回の解析結果（イベントの比較用。メモリだけに持つ）
+        self._last: dict[str, dict] = {}
 
-    def register_area(self, class20_code: str) -> None:
+    def register_area(self, class20_code: str, area_name: str = "") -> None:
         self._areas.add(class20_code)
+        self._area_names[class20_code] = area_name
 
     def unregister_area(self, class20_code: str) -> None:
         self._areas.discard(class20_code)
+        self._area_names.pop(class20_code, None)
+        self._last.pop(class20_code, None)
 
     def has_areas(self) -> bool:
         return bool(self._areas)
@@ -64,7 +73,14 @@ class JmaWarningCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             raise
         except Exception as err:  # noqa: BLE001
             raise UpdateFailed(f"JMA warning(R06) fetch failed: {err}") from err
-        return parse_warnings_r06(xml_text, set(self._areas))
+        data = parse_warnings_r06(xml_text, set(self._areas))
+        for ev in diff_warnings(self._last, data):
+            self.hass.bus.async_fire(
+                EVENT_WARNING,
+                {**ev, "area_name": self._area_names.get(ev["class20_code"], "")},
+            )
+        self._last = data
+        return data
 
 
 class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
@@ -77,6 +93,7 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         office_code: str,
         class20_code: str,
         scan_interval: int,
+        area_name: str = "",
     ) -> None:
         super().__init__(
             hass,
@@ -87,6 +104,9 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._session = session
         self._office_code = office_code
         self._class20_code = class20_code
+        self._area_name = area_name
+        # 前回の結果（イベントの比較用。None は未取得）
+        self._last: dict[str, Any] | None = None
 
     def _now(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
@@ -127,4 +147,11 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         else:
             kirokuame = dict(empty)
 
-        return {"doshakei": doshakei, "tatsumaki": tatsumaki, "kirokuame": kirokuame}
+        data = {"doshakei": doshakei, "tatsumaki": tatsumaki, "kirokuame": kirokuame}
+        for ev in diff_info(self._last, data):
+            self.hass.bus.async_fire(
+                EVENT_INFO,
+                {**ev, "class20_code": self._class20_code, "area_name": self._area_name},
+            )
+        self._last = data
+        return data
