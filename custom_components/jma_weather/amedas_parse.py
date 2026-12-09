@@ -32,6 +32,7 @@ FILL_RANGE_KM: dict[str, float] = {e: 20.0 for e in ELEMENTS} | {"pressure": 60.
 HOURLY_KEYS = ("snow", "snow1h", "snow6h", "snow12h", "snow24h", "weather")
 _TIME_KEYS = {"maxTemp": "maxTempTime", "minTemp": "minTempTime", "gust": "gustTime"}
 _SKIP = {"prefNumber", "observationNumber"}
+_DAILY_KEYS = ("maxTemp", "minTemp", "gust", "gustDirection")
 _DIRS = (
     "北北東", "北東", "東北東", "東", "東南東", "南東", "南南東", "南",
     "南南西", "南西", "西南西", "西", "西北西", "北西", "北北西", "北",
@@ -87,8 +88,8 @@ def fill_candidates(table: dict, station: str, element: str) -> list[tuple[str, 
     base = table.get(station)
     if base is None:
         return out
-    if has_element(base, element):
-        out.append((station, 0.0))
+    # 選んだ観測所は表の elems によらず先頭（取れた JSON にキーが無ければ次の候補へ）
+    out.append((station, 0.0))
     origin = station_latlon(base)
     limit = FILL_RANGE_KM[element]
     others = []
@@ -144,13 +145,21 @@ def parse_point(raw: dict) -> dict | None:
             continue
         take(k, v)
     for hk in HOURLY_KEYS:
-        if hk in values:
+        if values.get(hk) is not None:
             continue
         for k in reversed(keys[:-1]):
-            if hk in raw[k]:
-                take(hk, raw[k][hk])
+            v = raw[k].get(hk)
+            if isinstance(v, list) and v and v[0] is not None:
+                take(hk, v)
                 break
-    times = {name: _utc_time(obs, rec.get(tk)) for name, tk in _TIME_KEYS.items()}
+    if obs.hour == 0 and obs.minute == 0:
+        # 0:00 の観測は前日の 24:00。今日の最高・最低・最大瞬間風速は前日のものなので出さない
+        for k in _DAILY_KEYS:
+            values.pop(k, None)
+            quality.pop(k, None)
+        times = {name: None for name in _TIME_KEYS}
+    else:
+        times = {name: _utc_time(obs, rec.get(tk)) for name, tk in _TIME_KEYS.items()}
     return {"observed_at": obs, "values": values, "quality": quality, "times": times}
 
 
@@ -170,9 +179,14 @@ def rain_step(prev: bool | None, p10: float | None, p1h: float | None) -> tuple[
     """雨の状態を進める。(いまの状態, イベントの種類 or None)。"""
     if p10 is None and p1h is None:
         return prev, None
-    now = (p10 or 0) > 0 or (p1h or 0) > 0
-    if prev is False and now:
-        return True, "rain_start"
-    if prev is True and not now:
+    if prev is None:
+        return (p10 or 0) > 0 or (p1h or 0) > 0, None
+    if prev is False:
+        # 降り出しは 10 分間の降水量で決める
+        if p10 is not None and p10 > 0:
+            return True, "rain_start"
+        return False, None
+    # やみは 1 時間の降水量が 0（10 分間も 0）になったとき。欠けていれば判定しない
+    if p1h is not None and p1h == 0 and not (p10 or 0) > 0:
         return False, "rain_stop"
-    return now, None
+    return True, None

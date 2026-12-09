@@ -310,6 +310,7 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._used: dict[str, dt.datetime] = {}  # 前回使った観測所 → 観測時刻
         self._raining: bool | None = None
         self._rain_obs: dt.datetime | None = None
+        self._rain_src: str | None = None
         self._failed = False
 
     def _now(self) -> dt.datetime:
@@ -346,13 +347,24 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._cands = {e: fill_candidates(table, st, e) for e in ELEMENTS}
         self._station = st
 
-    async def _fetch_point(self, code: str, latest: dt.datetime) -> dict | None:
-        """最新の時刻の区切り、無ければ 1 つ前の区切りの最新の観測。"""
+    async def _fetch_point(self, code: str, latest: dt.datetime, strict: bool = False) -> dict | None:
+        """最新の時刻の区切り、無ければ 1 つ前の区切りの最新の観測。
+
+        strict（選んだ観測所）のときは 404 以外の失敗を投げる。近くの観測所に
+        黙って切り替わると、雨の判定が別の観測所の値で動いてしまうため。
+        """
         for t in (latest, latest - timedelta(hours=3)):
             url = AMEDAS_POINT_URL.format(code=code, block=block_name(t))
             try:
                 p = parse_point(await self._fetch_json(url))
+            except aiohttp.ClientResponseError as err:
+                if err.status != 404 and strict:
+                    raise
+                _LOGGER.debug("AMeDAS point %s: %s", url, err)
+                continue
             except Exception as err:  # noqa: BLE001
+                if strict:
+                    raise
                 _LOGGER.debug("AMeDAS point %s: %s", url, err)
                 continue
             if p is not None:
@@ -378,7 +390,7 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         async def get(code: str) -> dict | None:
             if code not in cache:
-                cache[code] = await self._fetch_point(code, latest)
+                cache[code] = await self._fetch_point(code, latest, strict=code == self._station)
             return cache[code]
 
         main = await get(self._station)
@@ -403,7 +415,7 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 p = main if code == self._station else await get(code)
                 if p is None or not any(p["values"].get(k) is not None for k in keys):
                     continue
-                extra = HOURLY_KEYS if element == "snow" else ()
+                extra = tuple(k for k in HOURLY_KEYS if k != "weather") if element == "snow" else ()
                 for k in (*keys, *extra):
                     if k in p["values"]:
                         put(k, p, code, km)
@@ -443,7 +455,11 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return
         p10 = (values.get("precipitation10m") or {}).get("value")
         p1h = (values.get("precipitation1h") or {}).get("value")
-        state, kind = rain_step(self._raining, p10, p1h)
+        prev = self._raining
+        if self._rain_src is not None and src["station_code"] != self._rain_src:
+            # 降水の出どころの観測所が替わった回は、状態だけ決め直してイベントを流さない
+            prev = None
+        state, kind = rain_step(prev, p10, p1h)
         if kind and not self._failed:
             self.hass.bus.async_fire(EVENT_AMEDAS, {
                 "class20_code": self._class20_code,
@@ -457,3 +473,4 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             })
         self._raining = state
         self._rain_obs = obs
+        self._rain_src = src["station_code"]

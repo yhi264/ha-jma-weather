@@ -5,6 +5,7 @@ import json
 import pathlib
 import re
 
+import aiohttp
 from homeassistant.config_entries import ConfigEntryState
 from pytest_homeassistant_custom_component.common import async_capture_events
 
@@ -62,7 +63,9 @@ class Fake:
         m = re.search(r"/point/(\d+)/(\d{8}_\d{2})\.json$", url)
         if m and (m.group(1), m.group(2)) in self.points:
             return self.points[(m.group(1), m.group(2))]
-        raise OSError(f"404 {url}")
+        if m:
+            raise aiohttp.ClientResponseError(None, (), status=404, message=url)
+        raise OSError(f"unexpected {url}")
 
     async def text(self, url):
         self.calls.append(url)
@@ -233,3 +236,48 @@ async def test_amedas_failure_keeps_entry_loaded(hass, setup_forecast_entry):
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.amedas.last_update_success is False
     assert hass.states.get("sensor.jma_weather_1310100_warnings") is not None
+
+
+async def test_main_station_error_is_failure_not_switch(hass):
+    """選んだ観測所の取得の失敗（404 以外）は、近くの観測所に切り替えず失敗にする。"""
+    events = async_capture_events(hass, EVENT_AMEDAS)
+    pts = _all00()
+    fake = Fake(T0, pts)
+    c = _coord(hass, fake, station="82261")
+    pts[("82261", "20261210_00")] = _point_at("82261", T0, 0.5, 0.5)
+    await c.async_refresh()
+    assert c.data["raining"] is True
+    orig = fake.json
+
+    async def timeout_main(url):
+        if "/point/82261/" in url:
+            raise TimeoutError("slow")
+        return await orig(url)
+
+    c._fetch_json = timeout_main
+    fake.latest = T0 + dt.timedelta(minutes=10)
+    await c.async_refresh()
+    assert not c.last_update_success
+    await hass.async_block_till_done()
+    assert events == []
+
+
+async def test_rain_source_change_no_event(hass):
+    """降水の出どころの観測所が替わったときは、その回は判定だけしてイベントを流さない。"""
+    events = async_capture_events(hass, EVENT_AMEDAS)
+    fake = Fake(T0, {})
+    c = _coord(hass, fake)
+    _rain_round(fake, T0, 0.5, 0.5)
+    await c.async_refresh()
+    # 大分の区切りに降水が無くなり（キーごと欠け）、近くの観測所の 0.0 が使われる
+    t = T0 + dt.timedelta(minutes=10)
+    rec = _point_at("83216", t)
+    k = next(iter(rec))
+    for key in ("precipitation10m", "precipitation1h", "precipitation3h", "precipitation24h"):
+        rec[k].pop(key)
+    fake.latest = t
+    fake.points = {("83216", _block(t)): rec, ("83341", _block(t)): {k: {"precipitation10m": [0.0, 0], "precipitation1h": [0.0, 0]}}}
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    assert c.data["rain_station"]["code"] != "83216"
+    assert events == []

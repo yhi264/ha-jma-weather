@@ -187,7 +187,7 @@ Latest 10-minute observations from one JMA AMeDAS station per location, fetched 
 | `wind_speed` | on | m/s (10-minute mean) |
 | `wind_direction` | off | 16-point compass text; attribute `degrees` |
 | `gust` | off | Today's peak gust, m/s; attributes `direction`, `time` |
-| `temp_max_today`, `temp_min_today` | on | °C; attribute `time` (reset at midnight JST) |
+| `temp_max_today`, `temp_min_today` | on | °C; attribute `time` (reset at midnight JST; `unknown` for the 00:00 observation, which belongs to the previous day) |
 | `sun_10m`, `sun_1h` | off | min, h |
 | `pressure` | off | Sea-level pressure, hPa; attribute `station_pressure` |
 | `visibility` | off | m |
@@ -202,7 +202,7 @@ The `weather` entity also gets the current temperature, humidity, wind and press
 - `rain_start`: not raining → 10-minute precipitation > 0.
 - `rain_stop`: raining → 1-hour precipitation is 0 (no rain for an hour). Using the 1-hour value avoids flapping in light rain (0.5 mm resolution).
 
-Keys: `kind`, `class20_code`, `area_name`, `observed_at`, `station_code`, `station_name`, `precipitation10m`, `precipitation1h`. Not fired on the first fetch after startup or right after a failure.
+Keys: `kind`, `class20_code`, `area_name`, `observed_at`, `station_code`, `station_name`, `precipitation10m`, `precipitation1h`. Not fired on the first fetch after startup, right after a failure, or when the precipitation source station changes.
 
 Thresholds (heat, strong wind, heavy rain) are left to automations:
 
@@ -211,7 +211,7 @@ automation:
   - alias: Hot outside
     trigger:
       - platform: numeric_state
-        entity_id: sensor.jma_weather_4044700_am_temp
+        entity_id: sensor.jma_weather_1310100_am_temp
         above: 35
     action:
       - service: notify.mobile_app

@@ -187,7 +187,7 @@ automation:
 | `wind_speed` | 有効 | m/s（10 分間の平均） |
 | `wind_direction` | 無効 | 16 方位の文字。属性 `degrees` |
 | `gust` | 無効 | 今日の最大瞬間風速 m/s。属性 `direction`・`time` |
-| `temp_max_today`・`temp_min_today` | 有効 | ℃。属性 `time`（日本時間 0 時に切り替わる） |
+| `temp_max_today`・`temp_min_today` | 有効 | ℃。属性 `time`（日本時間 0 時に切り替わる。0:00 の観測は前日の分なので `unknown`） |
 | `sun_10m`・`sun_1h` | 無効 | 分・時間 |
 | `pressure` | 無効 | 海面気圧 hPa。属性 `station_pressure`（現地気圧） |
 | `visibility` | 無効 | m |
@@ -202,7 +202,7 @@ automation:
 - `rain_start`: 降っていない状態から、10 分間の降水量が 0 より大きくなったとき。
 - `rain_stop`: 降っている状態から、1 時間の降水量が 0 になったとき（1 時間降らなかった）。弱い雨（0.5 mm 刻み）で、やみ・降り出しを繰り返さないためです。
 
-キー: `kind`・`class20_code`・`area_name`・`observed_at`・`station_code`・`station_name`・`precipitation10m`・`precipitation1h`。起動直後の最初の取得と、取得失敗の直後には流しません。
+キー: `kind`・`class20_code`・`area_name`・`observed_at`・`station_code`・`station_name`・`precipitation10m`・`precipitation1h`。起動直後の最初の取得、取得失敗の直後、降水の出どころの観測所が替わった回には流しません。
 
 暑さ・強風・大雨などのしきい値は、自動化で書きます。
 
@@ -211,7 +211,7 @@ automation:
   - alias: 35℃ を超えた
     trigger:
       - platform: numeric_state
-        entity_id: sensor.jma_weather_4044700_am_temp
+        entity_id: sensor.jma_weather_1310100_am_temp
         above: 35
     action:
       - service: notify.mobile_app

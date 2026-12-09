@@ -77,10 +77,12 @@ def test_fill_candidates_self_first(table):
 
 def test_fill_candidates_pressure_neighbor(table):
     c = fill_candidates(table, "82261", "pressure")
-    assert c and c[0][0] != "82261"
-    assert all(km <= 60 for _, km in c)
-    assert "82182" in [x for x, _ in c]
-    assert [km for _, km in c] == sorted(km for _, km in c)
+    # 選んだ観測所は表の elems によらず先頭（取れた JSON にキーが無ければ次へ）
+    assert c[0] == ("82261", 0.0)
+    rest = c[1:]
+    assert rest and all(km <= 60 for _, km in rest)
+    assert "82182" in [x for x, _ in rest]
+    assert [km for _, km in rest] == sorted(km for _, km in rest)
 
 
 def test_fill_candidates_out_of_range_empty(table):
@@ -142,7 +144,29 @@ def test_wind_dir():
     assert wind_dir(None) == (None, None)
 
 
+def test_parse_point_midnight_record_drops_yesterdays_extremes(p83216_00):
+    # 0:00 の観測は前日の 24:00。今日の最高・最低・最大瞬間風速は前日のものなので出さない
+    raw = {"20261210000000": p83216_00["20261210000000"]}
+    p = parse_point(raw)
+    assert p["values"].get("maxTemp") is None and p["values"].get("minTemp") is None
+    assert p["values"].get("gust") is None
+    assert p["times"] == {"maxTemp": None, "minTemp": None, "gust": None}
+    assert p["values"]["temp"] is not None
+
+
+def test_parse_point_hourly_null_carries_previous():
+    raw = {
+        "20261210030000": {"snow": [3, 0], "temp": [1.0, 0]},
+        "20261210031000": {"snow": [None, 5], "temp": [1.1, 0]},
+        "20261210032000": {"temp": [1.2, 0]},
+    }
+    assert parse_point(raw)["values"]["snow"] == 3
+
+
 @pytest.mark.parametrize("prev,p10,p1h,exp", [
+    (False, None, 0.5, (False, None)),
+    (True, 0.0, None, (True, None)),
+    (None, None, 0.5, (True, None)),
     (False, 0.5, 0.5, (True, "rain_start")),
     (True, 0.0, 0.5, (True, None)),
     (True, 0.0, 0.0, (False, "rain_stop")),
