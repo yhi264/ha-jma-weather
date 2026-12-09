@@ -31,3 +31,34 @@ async def test_weather_attributes(hass, setup_forecast_entry):
     assert "overview_headline" in a and a["overview_text"].startswith("　前線が")
     assert a["report_datetime"] == "2026-12-09T17:00:00+09:00"
     assert a["area_name"] == "千代田区"
+
+
+OITA = "weather.jma_weather_4420100"
+
+
+async def test_weather_current_from_amedas(hass, setup_amedas_entry):
+    _, ctrl = await setup_amedas_entry()
+    rec = ctrl["points"][("83216", "20261210_00")]["20261210005000"]
+    a = hass.states.get(OITA).attributes
+    assert a["temperature"] == rec["temp"][0]
+    assert a["humidity"] == rec["humidity"][0]
+    # weather エンティティの風速は HA の単位系に従う（試験の環境は km/h）
+    assert a["wind_speed"] == round(rec["wind"][0] * 3.6, 2) and a["wind_speed_unit"] == "km/h"
+    assert a["wind_bearing"] == rec["windDirection"][0] * 22.5 % 360
+    assert a["pressure"] == rec["normalPressure"][0] and a["pressure_unit"] == "hPa"
+    assert a["observed_at"] == "2026-12-10T00:50:00+09:00"
+    assert a["amedas_station"] == "大分"
+
+
+async def test_weather_current_none_when_stale(hass, setup_amedas_entry):
+    await setup_amedas_entry(now=dt.datetime(2026, 12, 10, 2, 51, tzinfo=JST))
+    a = hass.states.get(OITA).attributes
+    assert "temperature" not in a and "humidity" not in a
+    assert hass.states.get(OITA).state not in ("unknown", "unavailable")
+
+
+async def test_weather_forecast_without_amedas(hass, setup_forecast_entry):
+    await setup_forecast_entry(dt.datetime(2026, 12, 10, 8, 0, tzinfo=JST))
+    st = hass.states.get(WID)
+    assert st.state == "rainy"
+    assert "temperature" not in st.attributes
