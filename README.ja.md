@@ -10,7 +10,7 @@
 
 公式の防災情報XML（R06 集約通報 VPWS50）をポーリングし、地点ごとに「発表中の件数」を表す集約センサーと、現象ごと（雷・大雨・洪水…）の `binary_sensor` を提供します。
 
-> **ステータス：0.3.0（警報・注意報＋防災気象情報＋イベント）。** 天気予報・降水ナウキャストは下記ロードマップ参照。
+> **ステータス：0.4.0（警報・注意報＋防災気象情報＋天気予報＋イベント）。** 降水ナウキャストなどは下記ロードマップ参照。
 
 ## 特長
 
@@ -132,6 +132,45 @@ automation:
           message: "{{ trigger.event.data.area_name }}: {{ trigger.event.data.after.name }}"
 ```
 
+## 天気予報（0.4.0）
+
+地点ごとに `weather` エンティティ 1 つと予報のセンサーを出します。出どころは気象庁の短期予報（3 日）・週間予報（7 日）・天気概況です。10 分ごとに取得します（発表は 5・11・17 時）。「今日」は報の並びではなく、日本時間の現在の日付です。
+
+| エンティティ | 既定 | 説明 |
+|---|---|---|
+| `weather.jma_weather_<class20>` | 有効 | 日ごとの予報（最大 7 日）。属性 `weather_text`・`wind`・`wave`・`overview_headline`・`overview_text`・`report_datetime` |
+| `sensor.…_fc_weather_today` / `_weather_tomorrow` | 有効 | 天気の文。属性 `weather_code`・`condition` |
+| `sensor.…_fc_pop_today_max` / `_pop_tomorrow_max` / `_pop_now` | 有効 | 降水確率（%）。`pop_now` はいまの 6 時間の枠、属性 `slots` |
+| `sensor.…_fc_temp_max_today` / `_temp_max_tomorrow` / `_temp_min_tomorrow` | 有効 | ℃ |
+| `sensor.…_fc_weather_day2`・`_wind_today/_tomorrow`・`_wave_today/_tomorrow`・`_overview`・`_report_datetime` | 無効 | |
+| `sensor.…_fc_week_d{3..6}_weather/_pop/_temp_max/_temp_min/_reliability` | 無効 | 3〜6 日後 |
+
+値が無いもの（内陸の波など）は `unknown` です。
+
+### `jma_weather_forecast` — 新しい予報・天気概況
+
+新しい報ごとに 1 回流します（起動直後の最初の取得・取得失敗・古い写しでは流しません）。共通のキー: `kind`（`forecast` / `overview`）・`class10_code`・`class20_code`・`area_name`・`report_datetime`。
+
+- `forecast`: `days`（日付・`weather_code`・`weather_text`・`condition`・`pop_max`・`temp_max`・`temp_min`・`reliability` など）・`pop_slots`・`changes`。`changes` は前回の報から変わった項目（`condition`・`pop_max`・`temp_max`・`temp_min`）の `{date, field, before, after}` の一覧です。今日の降水確率と、週間から短期に替わった日の降水確率は比べません。
+- `overview`: `headline`・`text`。
+
+```yaml
+automation:
+  - alias: 明日の予報が雨に変わった
+    trigger:
+      - platform: event
+        event_type: jma_weather_forecast
+        event_data:
+          class20_code: "4044700"
+          kind: forecast
+    condition:
+      - "{{ trigger.event.data.changes | selectattr('date', 'eq', (now() + timedelta(days=1)).date() | string) | selectattr('field', 'eq', 'condition') | selectattr('after', 'in', ['rainy', 'pouring', 'lightning-rainy', 'snowy-rainy']) | list | count > 0 }}"
+    action:
+      - service: notify.mobile_app
+        data:
+          message: "{{ trigger.event.data.area_name }}：明日の予報が雨に変わりました"
+```
+
 ## 複数地点
 
 統合を地点ごとに複数追加します（1 エントリー = 1 地点）。同一府県内の別地点も独立エントリーとして登録でき、エンティティ・デバイスは衝突しません（市町村コードで一意化）。
@@ -157,7 +196,6 @@ automation:
 
 ## ロードマップ
 
-- **Phase 2c:** 天気予報・気温・降水確率 → HA `weather` エンティティ
 - **Phase 2d:** 降水ナウキャスト「あと○分で雨／止む」（タイルサンプリング）
 
 ## 開発

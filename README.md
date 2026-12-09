@@ -10,7 +10,7 @@ A [Home Assistant](https://www.home-assistant.io/) custom integration that expos
 
 It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and creates, per location, an aggregate sensor (number of active warnings) plus one `binary_sensor` per phenomenon (thunderstorm, heavy rain, flood, …).
 
-> **Status: 0.3.0 (warnings/advisories + disaster-prevention info + events).** Weather forecast and precipitation nowcast are on the roadmap below.
+> **Status: 0.4.0 (warnings/advisories + disaster-prevention info + weather forecast + events).** Precipitation nowcast and more are on the roadmap below.
 
 ## Features
 
@@ -132,6 +132,45 @@ automation:
           message: "{{ trigger.event.data.area_name }}: {{ trigger.event.data.after.name }}"
 ```
 
+## Weather forecast (0.4.0)
+
+One `weather` entity and a set of forecast sensors per location, from the JMA short-range (3 days) and weekly (7 days) forecasts and the forecast overview text. Fetched every 10 minutes (JMA publishes at 05, 11 and 17 JST). "Today" always means the current date in Japan time, not the first entry of the report.
+
+| Entity | Default | Notes |
+|---|---|---|
+| `weather.jma_weather_<class20>` | on | Daily forecast up to 7 days; attributes `weather_text`, `wind`, `wave`, `overview_headline`, `overview_text`, `report_datetime` |
+| `sensor.…_fc_weather_today` / `_weather_tomorrow` | on | Forecast text; attributes `weather_code`, `condition` |
+| `sensor.…_fc_pop_today_max` / `_pop_tomorrow_max` / `_pop_now` | on | Precipitation probability (%). `pop_now` = the current 6-hour slot; attribute `slots` |
+| `sensor.…_fc_temp_max_today` / `_temp_max_tomorrow` / `_temp_min_tomorrow` | on | °C |
+| `sensor.…_fc_weather_day2`, `_wind_today/_tomorrow`, `_wave_today/_tomorrow`, `_overview`, `_report_datetime` | off | |
+| `sensor.…_fc_week_d{3..6}_weather/_pop/_temp_max/_temp_min/_reliability` | off | 3–6 days ahead |
+
+Missing values (e.g. no wave forecast inland) are `unknown`.
+
+### `jma_weather_forecast` — a new forecast or overview
+
+Fired once per new report (not on the first fetch after startup, not on failures, not for an older snapshot). Common keys: `kind` (`forecast` / `overview`), `class10_code`, `class20_code`, `area_name`, `report_datetime`.
+
+- `forecast`: `days` (date, `weather_code`, `weather_text`, `condition`, `pop_max`, `temp_max`, `temp_min`, `reliability`, …), `pop_slots`, and `changes` — a list of `{date, field, before, after}` for fields (`condition`, `pop_max`, `temp_max`, `temp_min`) that changed since the previous report. Today's `pop_max` and days that switched from the weekly to the short-range forecast are not compared for `pop_max`.
+- `overview`: `headline`, `text`.
+
+```yaml
+automation:
+  - alias: Tomorrow's forecast turned rainy
+    trigger:
+      - platform: event
+        event_type: jma_weather_forecast
+        event_data:
+          class20_code: "4044700"
+          kind: forecast
+    condition:
+      - "{{ trigger.event.data.changes | selectattr('date', 'eq', (now() + timedelta(days=1)).date() | string) | selectattr('field', 'eq', 'condition') | selectattr('after', 'in', ['rainy', 'pouring', 'lightning-rainy', 'snowy-rainy']) | list | count > 0 }}"
+    action:
+      - service: notify.mobile_app
+        data:
+          message: "{{ trigger.event.data.area_name }}: tomorrow's forecast changed to rain"
+```
+
 ## Multiple locations
 
 Add the integration once per location (1 config entry = 1 location). Locations in the same prefecture register as independent entries; entities and devices never collide (keyed by municipality code).
@@ -157,7 +196,6 @@ Data: Japan Meteorological Agency disaster-prevention information (`https://www.
 
 ## Roadmap
 
-- **Phase 2c:** Weather forecast, temperature, precipitation probability → Home Assistant `weather` entity
 - **Phase 2d:** Precipitation nowcast — "rain starts/stops in N minutes" (tile sampling)
 
 ## Development
