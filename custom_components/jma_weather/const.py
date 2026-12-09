@@ -102,3 +102,7 @@ KIROKU_AME_VALID_SEC = 3600          # 記録的短時間大雨情報の自動�
 # --- Phase 2a-v2: 警報・注意報 R06 集約通報 ---
 WARNING_FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/regular.xml"
 PRODUCT_SHUYAKU = "VPWS50"  # 気象警報・注意報（R06）集約通報（全国・市町村粒度・レベル付き）
+
+# HA イベント型
+EVENT_WARNING = "jma_weather_warning"
+EVENT_INFO = "jma_weather_info"
