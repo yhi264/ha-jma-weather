@@ -13,7 +13,7 @@ from .const import (
 )
 from .coordinator import JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaWarningCoordinator
 
-PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR]
+PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.WEATHER]
 
 
 @dataclass
