@@ -75,3 +75,79 @@ async def test_options_flow(hass):
         await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert entry.options[CONF_SCAN_INTERVAL] == 600
+
+
+def _options_entry(hass, options=None):
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    entry = MockConfigEntry(
+        domain=DOMAIN, unique_id="4420100",
+        data={CONF_OFFICE: "440000", CONF_CLASS20: "4420100",
+              "class10_code": "440010", "area_name": "大分市",
+              "latitude": 33.2, "longitude": 131.6},
+        options=options or {},
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+_TABLES = {
+    "https://www.jma.go.jp/bosai/amedas/const/amedastable.json":
+        json.loads((FIX / "amedastable_min.json").read_text(encoding="utf-8")),
+    "https://www.jma.go.jp/bosai/forecast/const/forecast_area.json":
+        json.loads((FIX / "forecast_area_min.json").read_text(encoding="utf-8")),
+}
+
+
+async def _fake_fetch(hass, url):
+    return _TABLES[url]
+
+
+async def _fail_fetch(hass, url):
+    raise OSError("down")
+
+
+async def test_options_station_choices(hass):
+    entry = _options_entry(hass)
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+    schema = result["data_schema"].schema
+    key = next(k for k in schema if str(k) == "amedas_station")
+    choices = schema[key].container
+    assert choices["auto"] == "自動（大分）"
+    assert "83216" in choices and "83051" in choices
+    assert not any(c.startswith("82") for c in choices)
+
+
+async def test_options_keeps_current_station_outside_pref(hass):
+    entry = _options_entry(hass, {"scan_interval": 300, "amedas_station": "82261"})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+    schema = result["data_schema"].schema
+    key = next(k for k in schema if str(k) == "amedas_station")
+    assert "82261" in schema[key].container
+    assert key.default() == "82261"
+
+
+async def test_options_save_keeps_scan_interval(hass):
+    entry = _options_entry(hass, {"scan_interval": 900})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"scan_interval": 900, "amedas_station": "83216"}
+        )
+        await hass.async_block_till_done()
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert dict(entry.options) == {"scan_interval": 900, "amedas_station": "83216"}
+
+
+async def test_options_without_tables(hass):
+    entry = _options_entry(hass, {"scan_interval": 300, "amedas_station": "83051"})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fail_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert result["type"] is FlowResultType.FORM
+        assert not any(str(k) == "amedas_station" for k in result["data_schema"].schema)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"scan_interval": 600}
+        )
+        await hass.async_block_till_done()
+    assert dict(entry.options) == {"scan_interval": 600, "amedas_station": "83051"}

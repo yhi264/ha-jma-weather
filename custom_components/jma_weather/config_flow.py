@@ -11,12 +11,24 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .tables import async_get_table
+
+from .amedas_parse import default_station, station_choices
 from .area import fetch_area, list_municipalities, list_offices, resolve_class10
 from .const import (
+    AMEDAS_AUTO, AMEDAS_TABLE_URL, CONF_AMEDAS_STATION, FORECAST_AREA_URL,
     CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_LATITUDE, CONF_LONGITUDE,
     CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
     WARNING_FEED_URL,
 )
+
+
+async def _fetch_json_url(hass, url: str) -> Any:
+    """表の JSON を引く（オプションの画面用）。"""
+    session = async_get_clientsession(hass)
+    async with session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+        resp.raise_for_status()
+        return await resp.json(content_type=None)
 
 
 async def _test_warning(session: aiohttp.ClientSession) -> bool:
@@ -117,15 +129,46 @@ class JmaConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class JmaOptionsFlow(OptionsFlow):
-    """scan_interval を変更する options flow。"""
+    """更新間隔とアメダスの観測所を変える options flow。"""
+
+    async def _station_choices(self) -> dict[str, str] | None:
+        """観測所の選択肢。表が引けなければ None。"""
+        hass = self.hass
+        data = self.config_entry.data
+
+        async def fetch(url: str) -> Any:
+            return await _fetch_json_url(hass, url)
+
+        try:
+            table = await async_get_table(hass, AMEDAS_TABLE_URL, fetch)
+            fa = await async_get_table(hass, FORECAST_AREA_URL, fetch)
+            auto = default_station(fa, data[CONF_OFFICE], data.get(CONF_CLASS10, ""))
+        except Exception:  # noqa: BLE001
+            return None
+        auto_name = (table.get(auto) or {}).get("kjName", auto)
+        choices = {AMEDAS_AUTO: f"自動（{auto_name}）"}
+        choices.update(station_choices(table, auto[:2]))
+        current = self.config_entry.options.get(CONF_AMEDAS_STATION, AMEDAS_AUTO)
+        if current not in choices and current in table:
+            choices.update(station_choices({current: table[current]}, current[:2]))
+        return choices
 
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
+        current_station = self.config_entry.options.get(CONF_AMEDAS_STATION, AMEDAS_AUTO)
         if user_input is not None:
-            return self.async_create_entry(title="", data=user_input)
+            return self.async_create_entry(
+                title="",
+                data={
+                    CONF_SCAN_INTERVAL: user_input[CONF_SCAN_INTERVAL],
+                    CONF_AMEDAS_STATION: user_input.get(CONF_AMEDAS_STATION, current_station),
+                },
+            )
         current = self.config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
-        return self.async_show_form(
-            step_id="init",
-            data_schema=vol.Schema(
-                {vol.Required(CONF_SCAN_INTERVAL, default=current): vol.All(int, vol.Range(min=60))}
-            ),
-        )
+        fields: dict = {
+            vol.Required(CONF_SCAN_INTERVAL, default=current): vol.All(int, vol.Range(min=60))
+        }
+        choices = await self._station_choices()
+        if choices is not None:
+            default = current_station if current_station in choices else AMEDAS_AUTO
+            fields[vol.Optional(CONF_AMEDAS_STATION, default=default)] = vol.In(choices)
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))
