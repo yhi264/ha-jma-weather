@@ -34,6 +34,7 @@ from .events import diff_info, diff_warnings, is_older, merge_info_last
 from .forecast_events import diff_days
 from .forecast_parse import parse_forecast, parse_overview, resolve_areas
 from .warning_r06 import parse_warnings_r06
+from .tables import async_get_table
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -213,7 +214,7 @@ class JmaForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _async_update_data(self) -> dict[str, Any]:
         try:
             if self._areas is None:
-                fa = await self._fetch_json(FORECAST_AREA_URL)
+                fa = await async_get_table(self.hass, FORECAST_AREA_URL, self._fetch_json)
                 wa = await self._fetch_json(WEEK_AREA_URL)
                 self._areas = resolve_areas(fa, wa, self._office_code, self._class10_code)
             fc = parse_forecast(

@@ -116,3 +116,12 @@ FORECAST_SCAN_INTERVAL = 600  # 秒（予報。オプションの scan_interval 
 EVENT_FORECAST = "jma_weather_forecast"
 # 地域の表では別の office だが、予報・概況の JSON は親の office の中にあるもの（2026-12-09 確認）
 FORECAST_OFFICE_ALIAS = {"014030": "014100", "460040": "460100"}
+
+# --- C: アメダス ---
+AMEDAS_TABLE_URL = "https://www.jma.go.jp/bosai/amedas/const/amedastable.json"
+AMEDAS_LATEST_URL = "https://www.jma.go.jp/bosai/amedas/data/latest_time.txt"
+AMEDAS_POINT_URL = "https://www.jma.go.jp/bosai/amedas/data/point/{code}/{block}.json"
+AMEDAS_SCAN_INTERVAL = 300  # 秒（観測は 10 分ごと）
+EVENT_AMEDAS = "jma_weather_amedas"
+CONF_AMEDAS_STATION = "amedas_station"
+AMEDAS_AUTO = "auto"
