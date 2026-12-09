@@ -9,6 +9,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import JmaConfigEntry
+from .amedas_entities import JmaRainBinarySensor
 from .const import CONF_CLASS20, DOMAIN, PHENOMENA, code_info
 from .device import jma_device_info
 
@@ -28,6 +29,7 @@ async def async_setup_entry(
 ) -> None:
     entities: list = [JmaPhenomenonBinarySensor(entry, p) for p in PHENOMENA]
     entities += [JmaBosaiBinarySensor(entry, *cfg) for cfg in _BOSAI_SENSORS]
+    entities.append(JmaRainBinarySensor(entry))
     async_add_entities(entities)
 
 

@@ -18,6 +18,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import JmaConfigEntry
+from .amedas_entities import AMEDAS_SENSORS, JmaAmedasSensor
 from .const import CONF_AREA_NAME, CONF_CLASS20, DOMAIN
 from .device import jma_device_info
 from .forecast_parse import day_for, pop_now
@@ -31,6 +32,7 @@ async def async_setup_entry(
 ) -> None:
     entities: list[SensorEntity] = [JmaWarningCountSensor(entry)]
     entities += [JmaForecastSensor(entry, d) for d in FORECAST_SENSORS]
+    entities += [JmaAmedasSensor(entry, d) for d in AMEDAS_SENSORS]
     async_add_entities(entities)
 
 
