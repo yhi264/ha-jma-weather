@@ -9,7 +9,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
-    CONF_CLASS20, CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
+    CONF_AREA_NAME, CONF_CLASS20, CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
 )
 from .coordinator import JmaBosaiFeedCoordinator, JmaWarningCoordinator
 
@@ -38,7 +38,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     if warning is None:
         warning = JmaWarningCoordinator(hass, session, scan_interval)
         domain_data["warning"] = warning
-    warning.register_area(entry.data[CONF_CLASS20])
+    warning.register_area(entry.data[CONF_CLASS20], entry.data.get(CONF_AREA_NAME, ""))
     await warning.async_refresh()
 
     # 防災(bosai)は地点ごと（office単位）
@@ -48,6 +48,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         office_code=entry.data[CONF_OFFICE],
         class20_code=entry.data[CONF_CLASS20],
         scan_interval=scan_interval,
+        area_name=entry.data.get(CONF_AREA_NAME, ""),
     )
     # bosai フィード(全国版・大)が一時的に落ちても 2a 警報センサーを巻き込まないよう、
     # ブロッキングしない async_refresh を使う（失敗時は bosai センサーが unavailable で自己回復）。
