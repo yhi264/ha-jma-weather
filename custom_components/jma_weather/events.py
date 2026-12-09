@@ -1,6 +1,7 @@
 """前回と今回の取得結果を比べ、HA イベントに流す変化を求める（HA 非依存の純ロジック）。"""
 from __future__ import annotations
 
+import datetime as dt
 from typing import Any
 
 from .const import LEVEL_ADVISORY, LEVEL_SPECIAL, LEVEL_WARNING, PHENOMENA, code_info
@@ -19,6 +20,9 @@ def _strongest_by_group(area: dict[str, Any] | None) -> dict[str, dict[str, Any]
     out: dict[str, dict[str, Any]] = {}
     for w in (area or {}).get("warnings", []):
         _name, kind, group = code_info(w["code"])
+        if group == "unknown":
+            # 表に無いコードは 1 つにまとめず、コードごとに別の現象として扱う
+            group = f"unknown_{w['code']}"
         rec = {"code": w["code"], "name": w["name"], "kind": kind, "level": w.get("level")}
         if group not in out or _strength(rec) > _strength(out[group]):
             out[group] = rec
@@ -70,8 +74,36 @@ def diff_warnings(prev: dict[str, dict], curr: dict[str, dict]) -> list[dict[str
     return events
 
 
+def _parse_dt(s: str) -> dt.datetime | None:
+    try:
+        return dt.datetime.fromisoformat(s) if s else None
+    except ValueError:
+        return None
+
+
+def is_older(a: str, b: str) -> bool:
+    """発表時刻 a が b より古いか（どちらか読めなければ False）。"""
+    da, db = _parse_dt(a), _parse_dt(b)
+    return da is not None and db is not None and da < db
+
+
+def merge_info_last(prev: dict[str, Any] | None, curr: dict[str, Any]) -> dict[str, Any]:
+    """比較用の前回の記録を更新する。報が空（フィードから流れ落ちた）の種類は前の報を保つ。"""
+    out = dict(prev or {})
+    for kind in INFO_KINDS:
+        cur = curr.get(kind) or {}
+        if cur.get("report_datetime"):
+            out[kind] = cur
+        elif kind not in out:
+            out[kind] = cur
+    return out
+
+
 def diff_info(prev: dict[str, Any] | None, curr: dict[str, Any]) -> list[dict[str, Any]]:
-    """防災情報（土砂・竜巻・記録的短時間大雨）の新しい報を返す。prev が None なら空。"""
+    """防災情報（土砂・竜巻・記録的短時間大雨）の新しい報を返す。prev が None なら空。
+
+    prev は merge_info_last で作った記録。前回より古い報では流さない。
+    """
     if prev is None:
         return []
     events: list[dict[str, Any]] = []
@@ -83,5 +115,7 @@ def diff_info(prev: dict[str, Any] | None, curr: dict[str, Any]) -> list[dict[st
             continue
         if (cur.get("info_type"), rdt) == (old.get("info_type"), old.get("report_datetime")):
             continue
+        if is_older(rdt, old.get("report_datetime", "")):
+            continue  # 古いフィードの写しが返った
         events.append({"kind": kind, **cur})
     return events

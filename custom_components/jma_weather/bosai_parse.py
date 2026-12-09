@@ -172,9 +172,12 @@ def parse_kirokuame(xml_text: str, now: dt.datetime) -> dict[str, Any]:
         and (now - rep).total_seconds() <= KIROKU_AME_VALID_SEC
     )
     active = is_kiroku and (info_type != "取消") and within
+    if not is_kiroku:
+        # 通常の府県気象情報は記録的短時間大雨情報ではない（報として扱わない）
+        return {"active": False, "info_type": "", "report_datetime": "", "headline": ""}
     return {
         "active": active,
         "info_type": info_type,
         "report_datetime": report_dt,
-        "headline": headline if is_kiroku else "",
+        "headline": headline,
     }

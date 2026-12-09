@@ -92,3 +92,15 @@ async def test_unregister_forgets_area(hass):
     await run(coord, {"4044700": area()})
     await hass.async_block_till_done()
     assert events == []
+
+
+async def test_stale_older_report_ignored(hass):
+    events = async_capture_events(hass, "jma_weather_warning")
+    coord = make(hass)
+    new = {"4044700": {**area("03"), "report_datetime": "2026-12-09T12:00:00+09:00"}}
+    old = {"4044700": {**area("10"), "report_datetime": "2026-12-09T10:00:00+09:00"}}
+    await run(coord, new)
+    await run(coord, old)
+    await run(coord, new)
+    await hass.async_block_till_done()
+    assert events == []

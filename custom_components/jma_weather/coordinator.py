@@ -23,7 +23,7 @@ from .const import (
     EVENT_WARNING,
     WARNING_FEED_URL,
 )
-from .events import diff_info, diff_warnings
+from .events import diff_info, diff_warnings, is_older, merge_info_last
 from .warning_r06 import parse_warnings_r06
 
 _LOGGER = logging.getLogger(__name__)
@@ -74,6 +74,11 @@ class JmaWarningCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         except Exception as err:  # noqa: BLE001
             raise UpdateFailed(f"JMA warning(R06) fetch failed: {err}") from err
         data = parse_warnings_r06(xml_text, set(self._areas))
+        last_rdt = next(iter(self._last.values()), {}).get("report_datetime", "")
+        new_rdt = next(iter(data.values()), {}).get("report_datetime", "")
+        if is_older(new_rdt, last_rdt):
+            # 古いフィードの写し。比べず、センサーにも前回の（新しい）結果を出す
+            return {**data, **self._last}
         for ev in diff_warnings(self._last, data):
             self.hass.bus.async_fire(
                 EVENT_WARNING,
@@ -153,5 +158,5 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 EVENT_INFO,
                 {**ev, "class20_code": self._class20_code, "area_name": self._area_name},
             )
-        self._last = data
+        self._last = merge_info_last(self._last, data)
         return data
