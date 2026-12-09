@@ -10,7 +10,7 @@ A [Home Assistant](https://www.home-assistant.io/) custom integration that expos
 
 It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and creates, per location, an aggregate sensor (number of active warnings) plus one `binary_sensor` per phenomenon (thunderstorm, heavy rain, flood, …).
 
-> **Status: Phase 2b (warnings/advisories + disaster-prevention info).** Weather forecast and precipitation nowcast are on the roadmap below.
+> **Status: 0.3.0 (warnings/advisories + disaster-prevention info + events).** Weather forecast and precipitation nowcast are on the roadmap below.
 
 ## Features
 
@@ -95,6 +95,42 @@ Options (changeable later): **update interval** in seconds (default `300` = 5 mi
 | `kirokuame` | Record short-time heavy rain (記録的短時間大雨情報) — prefecture-level |
 
 Attributes: `info_type`, `report_datetime`, `headline`, plus `valid_until` (tornado) and `target_areas` (landslide).
+
+## Events (0.3.0)
+
+The integration fires Home Assistant events you can use as automation triggers. No events are fired on the first fetch after Home Assistant starts, the integration reloads, or a location is added (so a restart never re-notifies), nor on a failed fetch.
+
+### `jma_weather_warning` — a warning/advisory changed
+
+Fired once per location × phenomenon when something changes (not on an unchanged "continuing" re-issue).
+
+| key | meaning |
+|---|---|
+| `class20_code` / `area_name` | municipality code / name |
+| `group` / `phenomenon` | phenomenon (group from the table above / Japanese name) |
+| `change` | `issued` / `upgraded` (advisory→warning, higher alert level, …) / `downgraded` / `changed` (different report of equal strength) / `cleared` |
+| `before` / `after` | `{code, name, kind, level}` (`kind` is 注意報 / 警報 / 特別警報), or null |
+| `report_datetime` | issue time |
+
+### `jma_weather_info` — a new disaster-prevention report
+
+Fired once for each new landslide warning, tornado advisory, or record short-time heavy rain report (including clearing reports). Keys: `kind` (`doshakei` / `tatsumaki` / `kirokuame`), `class20_code`, `area_name`, `active`, `info_type`, `headline`, `report_datetime`, plus the same extras as the sensor attributes above.
+
+```yaml
+automation:
+  - alias: Heavy rain escalated to a warning or higher
+    trigger:
+      - platform: event
+        event_type: jma_weather_warning
+        event_data:
+          class20_code: "4044700"
+          group: ooame
+          change: upgraded
+    action:
+      - service: notify.mobile_app
+        data:
+          message: "{{ trigger.event.data.area_name }}: {{ trigger.event.data.after.name }}"
+```
 
 ## Multiple locations
 

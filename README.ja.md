@@ -10,7 +10,7 @@
 
 公式の防災情報XML（R06 集約通報 VPWS50）をポーリングし、地点ごとに「発表中の件数」を表す集約センサーと、現象ごと（雷・大雨・洪水…）の `binary_sensor` を提供します。
 
-> **ステータス：Phase 2b（警報・注意報＋防災気象情報）。** 天気予報・降水ナウキャストは下記ロードマップ参照。
+> **ステータス：0.3.0（警報・注意報＋防災気象情報＋イベント）。** 天気予報・降水ナウキャストは下記ロードマップ参照。
 
 ## 特長
 
@@ -95,6 +95,42 @@
 | `kirokuame` | 記録的短時間大雨情報（府県単位） |
 
 属性: `info_type` / `report_datetime` / `headline`、竜巻は `valid_until`、土砂は `target_areas`。
+
+## イベント（0.3.0）
+
+自動化のトリガーに使える HA のイベントを流します。HA の起動直後・統合の読み込み直し・地点を足した最初の取得では流しません（再起動のたびに通知が鳴らないように）。取得に失敗した回も流しません。
+
+### `jma_weather_warning` — 警報・注意報の変化
+
+地点 × 現象ごとに、変化があったときだけ 1 回流します（中身の変わらない「継続」では流しません）。
+
+| キー | 内容 |
+|---|---|
+| `class20_code` / `area_name` | 市町村コード・市町村名 |
+| `group` / `phenomenon` | 現象（上の表の group・日本語名） |
+| `change` | `issued`（発表）/ `upgraded`（格上げ。注意報→警報、警戒レベルの上昇など）/ `downgraded`（格下げ）/ `changed`（同じ強さの別の報）/ `cleared`（解除） |
+| `before` / `after` | `{code, name, kind, level}`（`kind` は 注意報・警報・特別警報）。無いときは null |
+| `report_datetime` | 発表時刻 |
+
+### `jma_weather_info` — 防災情報の新しい報
+
+土砂災害警戒情報・竜巻注意情報・記録的短時間大雨情報が新しく出るたびに 1 回流します（解除の報も含む）。キーは `kind`（`doshakei` / `tatsumaki` / `kirokuame`）、`class20_code`、`area_name`、`active`、`info_type`、`headline`、`report_datetime` と、上の防災情報センサーの属性と同じもの。
+
+```yaml
+automation:
+  - alias: 筑前町の大雨が警報以上に上がったら通知
+    trigger:
+      - platform: event
+        event_type: jma_weather_warning
+        event_data:
+          class20_code: "4044700"
+          group: ooame
+          change: upgraded
+    action:
+      - service: notify.mobile_app
+        data:
+          message: "{{ trigger.event.data.area_name }}: {{ trigger.event.data.after.name }}"
+```
 
 ## 複数地点
 
