@@ -38,9 +38,10 @@ def test_downgraded():
     assert [e["change"] for e in ev] == ["downgraded"]
 
 
-def test_changed_same_strength():
+def test_unknown_code_swap_is_clear_and_issue():
     ev = diff_warnings(A(W("99")), A(W("98")))
-    assert [(e["group"], e["change"]) for e in ev] == [("unknown", "changed")]
+    assert sorted((e["group"], e["change"]) for e in ev) == [
+        ("unknown_98", "issued"), ("unknown_99", "cleared")]
 
 
 def test_cleared():
@@ -104,3 +105,37 @@ def test_info_cleared_report_is_event():
 
 def test_info_empty_report_silent():
     assert diff_info(_info(RDT, "発表", True), _info()) == []
+
+
+# --- final review fixes ---
+import datetime as _dt
+import pathlib as _pl
+
+from custom_components.jma_weather.bosai_parse import parse_kirokuame
+from custom_components.jma_weather.events import merge_info_last
+
+
+def test_kirokuame_normal_fuken_no_event():
+    xml = (_pl.Path(__file__).parent / "fixtures" / "fuken_normal.xml").read_text(encoding="utf-8")
+    now = _dt.datetime(2026, 6, 7, 12, 10, tzinfo=_dt.timezone(_dt.timedelta(hours=9)))
+    curr = _info()
+    curr["kirokuame"] = parse_kirokuame(xml, now)
+    assert diff_info(_info(), curr) == []
+
+
+def test_info_reappear_after_rolloff_no_refire():
+    a = _info(RDT, "発表", True)
+    last = merge_info_last(None, a)
+    assert diff_info(last, _info()) == []
+    last = merge_info_last(last, _info())
+    assert diff_info(last, a) == []
+
+
+def test_info_older_report_no_event():
+    last = merge_info_last(None, _info("2026-12-09T12:00:00+09:00", "発表", True))
+    assert diff_info(last, _info("2026-12-09T10:00:00+09:00", "発表", True)) == []
+
+
+def test_unknown_codes_are_separate_groups():
+    ev = diff_warnings(A(W("99")), A(W("99"), W("98")))
+    assert [(e["group"], e["change"]) for e in ev] == [("unknown_98", "issued")]
