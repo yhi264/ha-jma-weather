@@ -9,9 +9,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
-    CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
+    AMEDAS_AUTO, CONF_AMEDAS_STATION, CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
 )
-from .coordinator import JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaWarningCoordinator
+from .coordinator import (
+    JmaAmedasCoordinator, JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaWarningCoordinator,
+)
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.WEATHER]
 
@@ -23,6 +25,7 @@ class JmaRuntimeData:
     warning: JmaWarningCoordinator
     bosai: JmaBosaiFeedCoordinator
     forecast: JmaForecastCoordinator
+    amedas: JmaAmedasCoordinator
 
 
 type JmaConfigEntry = ConfigEntry[JmaRuntimeData]
@@ -66,7 +69,21 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     )
     await forecast.async_refresh()
 
-    entry.runtime_data = JmaRuntimeData(warning=warning, bosai=bosai, forecast=forecast)
+    # アメダス（地点ごと）。取得に失敗しても entry は止めない
+    amedas = JmaAmedasCoordinator(
+        hass,
+        session=session,
+        office_code=entry.data[CONF_OFFICE],
+        class10_code=entry.data.get(CONF_CLASS10, ""),
+        class20_code=entry.data[CONF_CLASS20],
+        area_name=entry.data.get(CONF_AREA_NAME, ""),
+        station=entry.options.get(CONF_AMEDAS_STATION, AMEDAS_AUTO),
+    )
+    await amedas.async_refresh()
+
+    entry.runtime_data = JmaRuntimeData(
+        warning=warning, bosai=bosai, forecast=forecast, amedas=amedas
+    )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True

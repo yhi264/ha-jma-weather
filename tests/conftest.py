@@ -21,16 +21,16 @@ def auto_enable_custom_integrations(enable_custom_integrations):
 
 @pytest.fixture(autouse=True)
 def no_forecast_network():
-    """予報の取得をネットワークに出さない（各試験は _fetch_json を patch して材料を渡す）。"""
+    """予報・アメダスの取得をネットワークに出さない（各試験は _fetch_json を patch して材料を渡す）。"""
     from unittest.mock import patch
 
     async def _fail(*args, **kwargs):
         raise OSError("network disabled in tests")
 
-    with patch(
-        "custom_components.jma_weather.coordinator.JmaForecastCoordinator._fetch_json",
-        side_effect=_fail,
-    ):
+    m = "custom_components.jma_weather.coordinator."
+    with patch(m + "JmaForecastCoordinator._fetch_json", side_effect=_fail), patch(
+        m + "JmaAmedasCoordinator._fetch_json", side_effect=_fail
+    ), patch(m + "JmaAmedasCoordinator._fetch_text", side_effect=_fail):
         yield
 
 
