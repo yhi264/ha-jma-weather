@@ -11,8 +11,6 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .tables import async_get_table
-
 from .amedas_parse import default_station, station_choices
 from .area import fetch_area, list_municipalities, list_offices, resolve_class10
 from .const import (
@@ -21,6 +19,7 @@ from .const import (
     CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
     WARNING_FEED_URL,
 )
+from .tables import async_get_table
 
 
 async def _fetch_json_url(hass, url: str) -> Any:
