@@ -94,3 +94,91 @@ def setup_forecast_entry(hass):
     yield wrapper
     for p in started:
         p.stop()
+
+
+@pytest.fixture
+def setup_amedas_entry(hass):
+    """大分市（440000/440010/4420100）の地点を、アメダスと予報の材料で立ち上げる。
+
+    返す ctrl の "latest"・"points" を書き換えてから
+    entry.runtime_data.amedas.async_refresh() を呼ぶと、次の観測として読まれる。
+    """
+    import datetime as dt
+    import json
+    import re
+    from unittest.mock import patch
+
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.jma_weather.const import (
+        AMEDAS_TABLE_URL, CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_OFFICE, DOMAIN,
+        FORECAST_AREA_URL,
+    )
+
+    fx = pathlib.Path(__file__).parent / "fixtures"
+    load = lambda n: json.loads((fx / n).read_text())  # noqa: E731
+    table, fa = load("amedastable_min.json"), load("forecast_area_min.json")
+    wa, fc = load("week_area_min.json"), load("forecast_440000.json")
+    jst = dt.timezone(dt.timedelta(hours=9))
+    ctrl = {
+        "latest": dt.datetime(2026, 12, 10, 0, 50, tzinfo=jst),
+        "points": {(c, "20261210_00"): load(f"amedas_{c}_00.json")
+                   for c in ("83216", "82261", "82182", "85106")},
+    }
+    m = "custom_components.jma_weather.coordinator."
+    warn = {"4420100": {"warnings": [], "count": 0, "summary": "なし", "has_special_warning": False,
+                        "max_level": None, "report_datetime": "", "area_found": True}}
+
+    async def am_json(self, url):
+        if url == AMEDAS_TABLE_URL:
+            return table
+        if url == FORECAST_AREA_URL:
+            return fa
+        mm = re.search(r"/point/(\d+)/(\d{8}_\d{2})\.json$", url)
+        if mm and (mm.group(1), mm.group(2)) in ctrl["points"]:
+            return ctrl["points"][(mm.group(1), mm.group(2))]
+        raise OSError(f"404 {url}")
+
+    async def am_text(self, url):
+        return ctrl["latest"].isoformat()
+
+    async def fc_json(self, url):
+        if url == FORECAST_AREA_URL:
+            return fa
+        if url.endswith("week_area.json"):
+            return wa
+        if "overview_forecast" in url:
+            raise OSError("no overview")
+        return fc
+
+    started = []
+
+    async def _setup(now=None, options=None):
+        now = now or ctrl["latest"]
+        entry = MockConfigEntry(
+            domain=DOMAIN, title="JMA 大分市", unique_id="4420100",
+            data={CONF_OFFICE: "440000", CONF_CLASS20: "4420100",
+                  CONF_CLASS10: "440010", CONF_AREA_NAME: "大分市"},
+            options=options or {},
+        )
+        entry.add_to_hass(hass)
+        patches = [
+            patch(m + "JmaWarningCoordinator._async_update_data", return_value=warn),
+            patch(m + "JmaBosaiFeedCoordinator._async_update_data", side_effect=UpdateFailed("x")),
+            patch(m + "JmaForecastCoordinator._fetch_json", fc_json),
+            patch(m + "JmaForecastCoordinator._now", lambda self: now),
+            patch(m + "JmaAmedasCoordinator._fetch_json", am_json),
+            patch(m + "JmaAmedasCoordinator._fetch_text", am_text),
+            patch(m + "JmaAmedasCoordinator._now", lambda self: now),
+        ]
+        for p in patches:
+            p.start()
+        started.extend(patches)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        return entry, ctrl
+
+    yield _setup
+    for p in started:
+        p.stop()
