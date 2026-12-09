@@ -10,7 +10,7 @@
 
 公式の防災情報XML（R06 集約通報 VPWS50）をポーリングし、地点ごとに「発表中の件数」を表す集約センサーと、現象ごと（雷・大雨・洪水…）の `binary_sensor` を提供します。
 
-> **ステータス：0.4.0（警報・注意報＋防災気象情報＋天気予報＋イベント）。** 降水ナウキャストなどは下記ロードマップ参照。
+> **ステータス：0.5.0（警報・注意報＋防災気象情報＋天気予報＋アメダス＋イベント）。** 降水ナウキャストなどは下記ロードマップ参照。
 
 ## 特長
 
@@ -169,6 +169,54 @@ automation:
       - service: notify.mobile_app
         data:
           message: "{{ trigger.event.data.area_name }}：明日の予報が雨に変わりました"
+```
+
+## アメダス（0.5.0）
+
+地点ごとに 1 つのアメダス観測所の、10 分ごとの最新の観測を出します。5 分ごとに取得します。
+
+**観測所の選び方。** 統合のオプションで、同じ県の観測所（読みの順。観測している項目を添えて表示）から選びます。既定の「自動」は、その地点の予報の気温に使われる観測所です。北海道・沖縄などでは、一覧は県全体ではなく地域ごとです。
+
+**無い項目の補い。** 雨だけの観測所や気圧の無い観測所が多くあります。選んだ観測所に無い項目は、その項目を持つ最寄りの観測所（20 km 以内。気圧と視程は 60 km 以内）の値で補い、無ければ `unknown` にします。どの観測所の値かは、各センサーの属性 `station_code`・`station_name`・`observed_at`（補ったときは `distance_km` も）に出ます。
+
+| エンティティ（`sensor.jma_weather_<class20>_am_…`） | 既定 | 単位・備考 |
+|---|---|---|
+| `temp`・`humidity` | 有効 | ℃・% |
+| `precip_10m`・`precip_1h` | 有効 | mm |
+| `precip_3h`・`precip_24h` | 無効 | mm |
+| `wind_speed` | 有効 | m/s（10 分間の平均） |
+| `wind_direction` | 無効 | 16 方位の文字。属性 `degrees` |
+| `gust` | 無効 | 今日の最大瞬間風速 m/s。属性 `direction`・`time` |
+| `temp_max_today`・`temp_min_today` | 有効 | ℃。属性 `time`（日本時間 0 時に切り替わる） |
+| `sun_10m`・`sun_1h` | 無効 | 分・時間 |
+| `pressure` | 無効 | 海面気圧 hPa。属性 `station_pressure`（現地気圧） |
+| `visibility` | 無効 | m |
+| `snow_depth` | 無効 | cm（正時のみ。積雪を観測する所だけ） |
+| `observed_at` | 無効 | 選んだ観測所の最新の観測時刻 |
+| `binary_sensor.jma_weather_<class20>_am_rain` | 有効 | 直近 10 分か 1 時間に降水があれば `on` |
+
+`weather` エンティティにも、アメダスのいまの気温・湿度・風・気圧が入ります（観測が 1 時間より古いときは出しません）。
+
+### `jma_weather_amedas` — 雨の降り出し・やみ
+
+- `rain_start`: 降っていない状態から、10 分間の降水量が 0 より大きくなったとき。
+- `rain_stop`: 降っている状態から、1 時間の降水量が 0 になったとき（1 時間降らなかった）。弱い雨（0.5 mm 刻み）で、やみ・降り出しを繰り返さないためです。
+
+キー: `kind`・`class20_code`・`area_name`・`observed_at`・`station_code`・`station_name`・`precipitation10m`・`precipitation1h`。起動直後の最初の取得と、取得失敗の直後には流しません。
+
+暑さ・強風・大雨などのしきい値は、自動化で書きます。
+
+```yaml
+automation:
+  - alias: 35℃ を超えた
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.jma_weather_4044700_am_temp
+        above: 35
+    action:
+      - service: notify.mobile_app
+        data:
+          message: "気温が 35℃ を超えました"
 ```
 
 ## 複数地点

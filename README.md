@@ -10,7 +10,7 @@ A [Home Assistant](https://www.home-assistant.io/) custom integration that expos
 
 It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and creates, per location, an aggregate sensor (number of active warnings) plus one `binary_sensor` per phenomenon (thunderstorm, heavy rain, flood, …).
 
-> **Status: 0.4.0 (warnings/advisories + disaster-prevention info + weather forecast + events).** Precipitation nowcast and more are on the roadmap below.
+> **Status: 0.5.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + events).** Precipitation nowcast and more are on the roadmap below.
 
 ## Features
 
@@ -169,6 +169,54 @@ automation:
       - service: notify.mobile_app
         data:
           message: "{{ trigger.event.data.area_name }}: tomorrow's forecast changed to rain"
+```
+
+## AMeDAS observations (0.5.0)
+
+Latest 10-minute observations from one JMA AMeDAS station per location, fetched every 5 minutes.
+
+**Choosing the station.** In the integration's options, pick the station from the stations in the same prefecture (sorted by reading, with the elements each one observes). `Auto` (default) uses the station of the temperature forecast for the location's forecast area. In Hokkaido, Okinawa and a few other areas, the list covers a sub-region rather than the whole prefecture.
+
+**Filling gaps.** Many stations observe only some elements (e.g. rain only, or no pressure). A missing element is taken from the nearest station that has it, within 20 km (60 km for pressure and visibility); otherwise it is `unknown`. Every sensor shows where its value came from in the attributes `station_code`, `station_name`, `observed_at`, and `distance_km` when filled from another station.
+
+| Entity (`sensor.jma_weather_<class20>_am_…`) | Default | Unit / notes |
+|---|---|---|
+| `temp`, `humidity` | on | °C, % |
+| `precip_10m`, `precip_1h` | on | mm |
+| `precip_3h`, `precip_24h` | off | mm |
+| `wind_speed` | on | m/s (10-minute mean) |
+| `wind_direction` | off | 16-point compass text; attribute `degrees` |
+| `gust` | off | Today's peak gust, m/s; attributes `direction`, `time` |
+| `temp_max_today`, `temp_min_today` | on | °C; attribute `time` (reset at midnight JST) |
+| `sun_10m`, `sun_1h` | off | min, h |
+| `pressure` | off | Sea-level pressure, hPa; attribute `station_pressure` |
+| `visibility` | off | m |
+| `snow_depth` | off | cm (hourly; snow stations only) |
+| `observed_at` | off | Timestamp of the selected station's latest observation |
+| `binary_sensor.jma_weather_<class20>_am_rain` | on | `on` while there was precipitation in the last 10 minutes or the last hour |
+
+The `weather` entity also gets the current temperature, humidity, wind and pressure from AMeDAS (omitted when the observation is older than one hour).
+
+### `jma_weather_amedas` — rain started / stopped
+
+- `rain_start`: not raining → 10-minute precipitation > 0.
+- `rain_stop`: raining → 1-hour precipitation is 0 (no rain for an hour). Using the 1-hour value avoids flapping in light rain (0.5 mm resolution).
+
+Keys: `kind`, `class20_code`, `area_name`, `observed_at`, `station_code`, `station_name`, `precipitation10m`, `precipitation1h`. Not fired on the first fetch after startup or right after a failure.
+
+Thresholds (heat, strong wind, heavy rain) are left to automations:
+
+```yaml
+automation:
+  - alias: Hot outside
+    trigger:
+      - platform: numeric_state
+        entity_id: sensor.jma_weather_4044700_am_temp
+        above: 35
+    action:
+      - service: notify.mobile_app
+        data:
+          message: "It is above 35 °C."
 ```
 
 ## Multiple locations
