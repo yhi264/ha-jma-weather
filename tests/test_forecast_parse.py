@@ -1,0 +1,137 @@
+"""forecast_parse の試験（材料は 2026-12-09 17 時の実物）。"""
+import datetime as dt
+import json
+import pathlib
+
+import pytest
+
+from custom_components.jma_weather.forecast_parse import (
+    day_for,
+    parse_forecast,
+    parse_overview,
+    pop_now,
+    resolve_areas,
+    weather_condition,
+)
+
+FX = pathlib.Path(__file__).parent / "fixtures"
+FA = json.loads((FX / "forecast_area_min.json").read_text())
+WA = json.loads((FX / "week_area_min.json").read_text())
+F130 = json.loads((FX / "forecast_130000.json").read_text())
+F440 = json.loads((FX / "forecast_440000.json").read_text())
+OV = json.loads((FX / "overview_130000.json").read_text())
+JST = dt.timezone(dt.timedelta(hours=9))
+
+
+def _tokyo():
+    return parse_forecast(F130, resolve_areas(FA, WA, "130000", "130010"))
+
+
+def _day(d, date):
+    return next(x for x in d["days"] if x["date"] == date)
+
+
+def test_resolve_tokyo():
+    r = resolve_areas(FA, WA, "130000", "130010")
+    assert r == {"class10": "130010", "amedas": "44132",
+                 "week_code": "130010", "week_amedas": "44132"}
+
+
+def test_resolve_week_fallback_first_entry():
+    r = resolve_areas(FA, WA, "440000", "440020")
+    assert r["amedas"] == "83051"
+    assert r["week_code"] == "440000"
+    assert r["week_amedas"] == "83216"
+
+
+def test_resolve_unknown_raises():
+    with pytest.raises(ValueError):
+        resolve_areas(FA, WA, "130000", "999999")
+    with pytest.raises(ValueError):
+        resolve_areas(FA, WA, "999999", "130010")
+
+
+def test_parse_tokyo_short_days():
+    d = _tokyo()
+    assert d["report_datetime"] == "2026-12-09T17:00:00+09:00"
+    day10 = _day(d, "2026-12-10")
+    assert day10["source"] == "short"
+    assert day10["weather_code"] == "302"
+    assert day10["weather_text"] == "雨　時々　くもり"
+    assert day10["pop_max"] == 60
+    assert day10["temp_min"] == 8.0
+    assert day10["temp_max"] == 10.0
+    assert day10["wave"] == "０．５メートル"
+    assert day10["wind"] == "北の風"
+    day09 = _day(d, "2026-12-09")
+    assert day09["source"] == "short"
+    assert day09["pop_max"] == 50
+
+
+def test_parse_tokyo_week_days():
+    d = _tokyo()
+    dates = [x["date"] for x in d["days"]]
+    assert dates == sorted(dates)
+    assert dates[0] == "2026-12-09"
+    assert dates[-1] == "2026-12-16"
+    day13 = _day(d, "2026-12-13")
+    assert day13["source"] == "week"
+    assert day13["reliability"] == "C"
+    assert day13["pop_max"] == 30
+    assert day13["temp_max"] == 13.0
+    assert day13["temp_min"] == 7.0
+    assert day13["wind"] is None
+    # 短期の日は週間の値で欠けを補う（11 日は短期に気温が無い）
+    day11 = _day(d, "2026-12-11")
+    assert day11["source"] == "short"
+    assert day11["temp_max"] == 14.0
+    assert day11["reliability"] is None  # 週間の 2 日目は信頼度が空
+    assert day11["pop_max"] == 50  # 短期の枠が無いので週間で補う
+
+
+def test_parse_beppu_week_from_office_area():
+    d = parse_forecast(F440, resolve_areas(FA, WA, "440000", "440020"))
+    assert any(x["source"] == "week" for x in d["days"])
+    assert all(x["date"] for x in d["days"])
+
+
+def test_parse_missing_week_area_no_week_days():
+    areas = {**resolve_areas(FA, WA, "130000", "130010"), "week_code": "000000"}
+    d = parse_forecast(F130, areas)
+    assert all(x["source"] == "short" for x in d["days"])
+
+
+def test_condition_rules():
+    assert weather_condition("100", "晴れ") == "sunny"
+    assert weather_condition("200", "くもり") == "cloudy"
+    assert weather_condition("302", "雨　時々　くもり") == "rainy"
+    assert weather_condition("400", "雪") == "snowy"
+    assert weather_condition("303", "雨　時々　雪") == "snowy-rainy"
+    assert weather_condition("300", "雨　所により　雷を伴う") == "lightning-rainy"
+    assert weather_condition("101", "晴れ　時々　くもり") == "partlycloudy"
+    assert weather_condition("201", "くもり　時々　晴れ") == "partlycloudy"
+    assert weather_condition("308", "大雨") == "pouring"
+    assert weather_condition("200", "くもり　所により　霧") == "fog"
+
+
+def test_day_for_and_pop_now():
+    d = _tokyo()
+    assert day_for(d["days"], dt.date(2026, 12, 10), 1)["date"] == "2026-12-11"
+    assert day_for(d["days"], dt.date(2026, 12, 10), 0)["date"] == "2026-12-10"
+    assert day_for(d["days"], dt.date(2026, 12, 20), 0) is None
+    assert pop_now(d["pop_slots"], dt.datetime(2026, 12, 10, 7, 0, tzinfo=JST)) == 50
+    assert pop_now(d["pop_slots"], dt.datetime(2026, 12, 12, 7, 0, tzinfo=JST)) is None
+
+
+def test_parse_overview():
+    o = parse_overview(OV)
+    assert o["report_datetime"] == "2026-12-09T16:39:00+09:00"
+    assert o["headline"] == ""
+    assert o["text"].startswith("　前線が")
+
+
+def test_condition_without_text_uses_code_table():
+    assert weather_condition("101", "") == "partlycloudy"
+    assert weather_condition("201", "") == "partlycloudy"
+    assert weather_condition("203", "") == "rainy"
+    assert weather_condition("999", "") == "cloudy"
