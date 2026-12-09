@@ -154,3 +154,67 @@ async def test_forecast_failure_still_loads_entry(hass):
         assert entry.state is ConfigEntryState.LOADED
         assert entry.runtime_data.forecast is not None
         assert hass.states.get("sensor.jma_weather_4044700_warnings") is not None
+
+
+async def test_overview_failure_keeps_forecast(hass):
+    c = make(hass)
+    await run(c)
+
+    async def fetch(url):
+        if "overview_forecast" in url:
+            raise OSError("404")
+        return await_fc(url)
+
+    def await_fc(url):
+        if url.endswith("forecast_area.json"):
+            return FA
+        if url.endswith("week_area.json"):
+            return WA
+        return newer(F130)
+
+    with patch.object(c, "_fetch_json", side_effect=fetch):
+        data = await c._async_update_data()
+    assert data["forecast"]["report_datetime"] == "2026-12-10T05:00:00+09:00"
+    assert data["overview"]["report_datetime"] == "2026-12-09T16:39:00+09:00"  # 前回のまま
+
+
+async def test_alias_office_url(hass):
+    calls = []
+    c = JmaForecastCoordinator(hass, session=None, office_code="460040", class10_code="460040",
+                               class20_code="4622200", area_name="")
+    c._now = lambda: NOW
+    fa = {"460040": [{"class10": "460040", "amedas": ["88837"], "class20": "4622200"}]}
+    wa = {"460040": [{"srf": "460040", "week": "460040", "amedas": "88837"}]}
+
+    async def fetch(url):
+        calls.append(url)
+        if url.endswith("forecast_area.json"):
+            return fa
+        if url.endswith("week_area.json"):
+            return wa
+        return OV if "overview_forecast" in url else F130
+
+    with patch.object(c, "_fetch_json", side_effect=fetch):
+        await c._async_update_data()
+    assert any(u.endswith("/forecast/460100.json") for u in calls)
+    assert any(u.endswith("/overview_forecast/460100.json") for u in calls)
+
+
+async def test_overview_first_failure_then_success_silent(hass):
+    events = async_capture_events(hass, EV)
+    c = make(hass)
+
+    async def fetch_fail_ov(url):
+        if "overview_forecast" in url:
+            raise OSError("down")
+        if url.endswith("forecast_area.json"):
+            return FA
+        if url.endswith("week_area.json"):
+            return WA
+        return F130
+
+    with patch.object(c, "_fetch_json", side_effect=fetch_fail_ov):
+        await c._async_update_data()
+    await run(c)  # 概況が初めて取れた回は「最初の取得」なので流さない
+    await hass.async_block_till_done()
+    assert events == []

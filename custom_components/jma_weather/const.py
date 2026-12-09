@@ -114,3 +114,5 @@ FORECAST_AREA_URL = "https://www.jma.go.jp/bosai/forecast/const/forecast_area.js
 WEEK_AREA_URL = "https://www.jma.go.jp/bosai/forecast/const/week_area.json"
 FORECAST_SCAN_INTERVAL = 600  # 秒（予報。オプションの scan_interval とは別）
 EVENT_FORECAST = "jma_weather_forecast"
+# 地域の表では別の office だが、予報・概況の JSON は親の office の中にあるもの（2026-12-09 確認）
+FORECAST_OFFICE_ALIAS = {"014030": "014100", "460040": "460100"}

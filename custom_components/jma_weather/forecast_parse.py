@@ -50,12 +50,19 @@ def resolve_areas(forecast_area: dict, week_area: dict, office: str, class10: st
     if item is None or not item.get("amedas"):
         raise ValueError(f"class10 {class10} not in forecast_area[{office}]")
     weeks = week_area.get(office) or []
-    week = next((w for w in weeks if w.get("srf") == class10), weeks[0] if weeks else None)
+    # 同じ srf が複数あることがあり、報に無い地域が先に来ることもある。
+    # srf が一致するものを先に、残りを後ろに並べた候補から、解析のときに報にあるものを選ぶ。
+    ordered = [w for w in weeks if w.get("srf") == class10] + [
+        w for w in weeks if w.get("srf") != class10
+    ]
+    candidates = [{"week": w["week"], "amedas": w["amedas"]} for w in ordered]
+    first = candidates[0] if candidates else {"week": "", "amedas": ""}
     return {
         "class10": class10,
         "amedas": item["amedas"][0],
-        "week_code": week["week"] if week else "",
-        "week_amedas": week["amedas"] if week else "",
+        "week_code": first["week"],
+        "week_amedas": first["amedas"],
+        "week_candidates": candidates,
     }
 
 
@@ -93,7 +100,7 @@ def _empty_day(date: str, source: str) -> dict:
     return {
         "date": date, "source": source, "weather_code": None, "weather_text": None,
         "condition": None, "pop_max": None, "temp_max": None, "temp_min": None,
-        "wind": None, "wave": None, "reliability": None,
+        "wind": None, "wave": None, "reliability": None, "pop_source": None,
     }
 
 
@@ -153,6 +160,7 @@ def parse_forecast(raw: list, areas: dict) -> dict:
         d = days.get(_date(s["start"]))
         if d is not None:
             d["pop_max"] = s["pop"] if d["pop_max"] is None else max(d["pop_max"], s["pop"])
+            d["pop_source"] = "slots"
 
     # 短期: 気温（00:00 = 朝の最低、09:00 = 日中の最高）
     if len(short["timeSeries"]) > 2:
@@ -169,10 +177,18 @@ def parse_forecast(raw: list, areas: dict) -> dict:
                 d["temp_max"] = v
 
     # 週間: 短期にある日は欠けだけ補う
-    if len(raw) > 1 and areas.get("week_code"):
+    if len(raw) > 1:
         week = raw[1]["timeSeries"]
-        w0 = _area(week[0], areas["week_code"])
-        w1 = _area(week[1], areas["week_amedas"]) if len(week) > 1 else None
+        cands = areas.get("week_candidates") or (
+            [{"week": areas["week_code"], "amedas": areas["week_amedas"]}]
+            if areas.get("week_code") else []
+        )
+        w0 = w1 = None
+        for c in cands:
+            w0 = _area(week[0], c["week"])
+            if w0 is not None:
+                w1 = _area(week[1], c["amedas"]) if len(week) > 1 else None
+                break
         if w0 is not None:
             for i, t in enumerate(week[0].get("timeDefines", [])):
                 date = _date(t)
@@ -180,7 +196,7 @@ def parse_forecast(raw: list, areas: dict) -> dict:
                 vals = {
                     "weather_code": code,
                     "condition": weather_condition(code, "") if code else None,
-                    "weather_text": None,
+                    "weather_text": _TELOP.get(code or "") or None,
                     "pop_max": _int(_at(w0.get("pops"), i)),
                     "reliability": _str(_at(w0.get("reliabilities"), i)),
                     "temp_max": _num(_at((w1 or {}).get("tempsMax"), i)),
@@ -190,6 +206,8 @@ def parse_forecast(raw: list, areas: dict) -> dict:
                 for k, v in vals.items():
                     if d[k] is None:
                         d[k] = v
+                        if k == "pop_max" and v is not None:
+                            d["pop_source"] = "week"
 
     return {
         "report_datetime": short.get("reportDatetime", ""),

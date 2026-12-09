@@ -33,8 +33,9 @@ def _day(d, date):
 
 def test_resolve_tokyo():
     r = resolve_areas(FA, WA, "130000", "130010")
-    assert r == {"class10": "130010", "amedas": "44132",
-                 "week_code": "130010", "week_amedas": "44132"}
+    assert {k: r[k] for k in ("class10", "amedas", "week_code", "week_amedas")} == {
+        "class10": "130010", "amedas": "44132", "week_code": "130010", "week_amedas": "44132"}
+    assert r["week_candidates"][0] == {"week": "130010", "amedas": "44132"}
 
 
 def test_resolve_week_fallback_first_entry():
@@ -96,7 +97,8 @@ def test_parse_beppu_week_from_office_area():
 
 
 def test_parse_missing_week_area_no_week_days():
-    areas = {**resolve_areas(FA, WA, "130000", "130010"), "week_code": "000000"}
+    areas = {**resolve_areas(FA, WA, "130000", "130010"),
+             "week_candidates": [{"week": "000000", "amedas": "00000"}]}
     d = parse_forecast(F130, areas)
     assert all(x["source"] == "short" for x in d["days"])
 
@@ -135,3 +137,22 @@ def test_condition_without_text_uses_code_table():
     assert weather_condition("201", "") == "partlycloudy"
     assert weather_condition("203", "") == "rainy"
     assert weather_condition("999", "") == "cloudy"
+
+
+def test_week_area_duplicate_srf_picks_present_area():
+    # 130030 は week_area に 2 回（130100 → 130030）。報にあるのは 130030
+    d = parse_forecast(F130, resolve_areas(FA, WA, "130000", "130030"))
+    week = [x for x in d["days"] if x["source"] == "week"]
+    assert week and week[0]["temp_max"] is not None
+
+
+def test_pop_source_tracked():
+    d = _tokyo()
+    assert _day(d, "2026-12-10")["pop_source"] == "slots"
+    assert _day(d, "2026-12-11")["pop_source"] == "week"  # 短期の日だが枠が無い
+    assert _day(d, "2026-12-13")["pop_source"] == "week"
+
+
+def test_week_days_have_approx_text():
+    d = _tokyo()
+    assert _day(d, "2026-12-13")["weather_text"] == "曇時々晴"  # 201
