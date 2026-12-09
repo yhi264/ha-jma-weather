@@ -52,13 +52,13 @@
 
 - **`sensor.jma_weather_<class20>_warnings`** — 発表中の警報・注意報の**件数**（int）
   - 属性: `summary`（例「雷注意報・大雨警報」/「なし」）、`warnings`（`{code, name, level, status}` のリスト — `level` は各警報・注意報の警戒レベル、なければ null）、`max_level`（発表中の最大警戒レベル、なければ null）、`has_special_warning`、`report_datetime`、`area_name`
-  - 例: `sensor.jma_weather_4044700_warnings`
+  - 例: `sensor.jma_weather_1310100_warnings`
 
 ### 現象ごと binary_sensor
 
 - **`binary_sensor.jma_weather_<class20>_<group>`** — その現象が**発表中または継続中**なら `on`（`device_class: safety`）
   - 属性: `level`（警報・注意報の警戒レベル、なければ null）、`status`（発表／継続／なし）。1 現象が注意報〜特別警報の複数レベルを束ね、`level` に最上位を表示
-  - 例: `binary_sensor.jma_weather_4044700_kaminari`
+  - 例: `binary_sensor.jma_weather_1310100_kaminari`
 
 #### 現象一覧（すべて既定で有効・不要なものは HA のエンティティ設定で個別 OFF）
 
@@ -118,12 +118,12 @@
 
 ```yaml
 automation:
-  - alias: 筑前町の大雨が警報以上に上がったら通知
+  - alias: 東京都千代田区の大雨が警報以上に上がったら通知
     trigger:
       - platform: event
         event_type: jma_weather_warning
         event_data:
-          class20_code: "4044700"
+          class20_code: "1310100"
           group: ooame
           change: upgraded
     action:
@@ -161,7 +161,7 @@ automation:
       - platform: event
         event_type: jma_weather_forecast
         event_data:
-          class20_code: "4044700"
+          class20_code: "1310100"
           kind: forecast
     condition:
       - "{{ trigger.event.data.changes | selectattr('date', 'eq', (now() + timedelta(days=1)).date() | string) | selectattr('field', 'eq', 'condition') | selectattr('after', 'in', ['rainy', 'pouring', 'lightning-rainy', 'snowy-rainy']) | list | count > 0 }}"
@@ -230,12 +230,12 @@ automation:
   - alias: 雷注意報が出たら通知
     trigger:
       - platform: state
-        entity_id: binary_sensor.jma_weather_4044700_kaminari
+        entity_id: binary_sensor.jma_weather_1310100_kaminari
         to: "on"
     action:
       - service: notify.mobile_app
         data:
-          message: "筑前町に雷注意報が発表されました"
+          message: "千代田区に雷注意報が発表されました"
 ```
 
 ## データ出典・免責

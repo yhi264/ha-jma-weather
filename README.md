@@ -52,13 +52,13 @@ Options (changeable later): **update interval** in seconds (default `300` = 5 mi
 
 - **`sensor.jma_weather_<class20>_warnings`** — number of active warnings/advisories (int)
   - Attributes: `summary` (e.g. `雷注意報・大雨警報` / `なし`), `warnings` (list of `{code, name, level, status}` — `level` is the warning's 警戒レベル or null), `max_level` (highest active 警戒レベル, or null if none), `has_special_warning`, `report_datetime`, `area_name`
-  - Example: `sensor.jma_weather_4044700_warnings`
+  - Example: `sensor.jma_weather_1310100_warnings`
 
 ### Per-phenomenon binary sensors
 
 - **`binary_sensor.jma_weather_<class20>_<group>`** — `on` while that phenomenon is **issued (発表) or continuing (継続)** (`device_class: safety`)
   - Attributes: `level` (the warning's 警戒レベル, or null), `status`. A single phenomenon spans advisory→warning→emergency levels; `level` reflects the highest active one.
-  - Example: `binary_sensor.jma_weather_4044700_kaminari`
+  - Example: `binary_sensor.jma_weather_1310100_kaminari`
 
 #### Phenomena (all enabled by default — disable any you don't need in the entity settings)
 
@@ -123,7 +123,7 @@ automation:
       - platform: event
         event_type: jma_weather_warning
         event_data:
-          class20_code: "4044700"
+          class20_code: "1310100"
           group: ooame
           change: upgraded
     action:
@@ -161,7 +161,7 @@ automation:
       - platform: event
         event_type: jma_weather_forecast
         event_data:
-          class20_code: "4044700"
+          class20_code: "1310100"
           kind: forecast
     condition:
       - "{{ trigger.event.data.changes | selectattr('date', 'eq', (now() + timedelta(days=1)).date() | string) | selectattr('field', 'eq', 'condition') | selectattr('after', 'in', ['rainy', 'pouring', 'lightning-rainy', 'snowy-rainy']) | list | count > 0 }}"
@@ -230,7 +230,7 @@ automation:
   - alias: Notify on thunderstorm advisory
     trigger:
       - platform: state
-        entity_id: binary_sensor.jma_weather_4044700_kaminari
+        entity_id: binary_sensor.jma_weather_1310100_kaminari
         to: "on"
     action:
       - service: notify.mobile_app
