@@ -10,9 +10,19 @@ import aiohttp
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .amedas_parse import (
+    ELEMENT_KEYS, ELEMENTS, HOURLY_KEYS, block_name, default_station, fill_candidates,
+    parse_point, rain_step,
+)
 from .bosai_feed import parse_feed, relevant_entries
 from .bosai_parse import parse_doshakei, parse_kirokuame, parse_tatsumaki
 from .const import (
+    AMEDAS_AUTO,
+    AMEDAS_LATEST_URL,
+    AMEDAS_POINT_URL,
+    AMEDAS_SCAN_INTERVAL,
+    AMEDAS_TABLE_URL,
+    EVENT_AMEDAS,
     BOSAI_FEED_URL,
     DOMAIN,
     PRODUCT_DOSHA,
@@ -262,3 +272,188 @@ class JmaForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._last[kind] = cur
         fire = prev is not None and cur["report_datetime"] != prev["report_datetime"]
         return cur, fire, prev
+
+
+# 項目ごとの時刻（parse_point の times）の持ち主
+_TIME_ELEMENT = {"maxTemp": "temp", "minTemp": "temp", "gust": "wind"}
+
+
+class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """地点ごとのアメダスの最新の観測。雨の降り出し・やみで jma_weather_amedas を流す。"""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        session,
+        office_code: str,
+        class10_code: str,
+        class20_code: str,
+        area_name: str = "",
+        station: str = AMEDAS_AUTO,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"{DOMAIN}_amedas_{class20_code}",
+            update_interval=timedelta(seconds=AMEDAS_SCAN_INTERVAL),
+        )
+        self._session = session
+        self._office_code = office_code
+        self._class10_code = class10_code
+        self._class20_code = class20_code
+        self._area_name = area_name
+        self._station_opt = station or AMEDAS_AUTO
+        self._station: str | None = None
+        self._table: dict = {}
+        self._cands: dict[str, list[tuple[str, float]]] = {}
+        self._latest: dt.datetime | None = None
+        self._used: dict[str, dt.datetime] = {}  # 前回使った観測所 → 観測時刻
+        self._raining: bool | None = None
+        self._rain_obs: dt.datetime | None = None
+        self._failed = False
+
+    def _now(self) -> dt.datetime:
+        return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
+
+    async def _fetch_json(self, url: str) -> Any:
+        async with self._session.get(
+            url, timeout=aiohttp.ClientTimeout(total=30)
+        ) as resp:
+            resp.raise_for_status()
+            return await resp.json(content_type=None)
+
+    async def _fetch_text(self, url: str) -> str:
+        async with self._session.get(
+            url, timeout=aiohttp.ClientTimeout(total=30)
+        ) as resp:
+            resp.raise_for_status()
+            return await resp.text()
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        try:
+            return await self._update()
+        except Exception as err:  # noqa: BLE001
+            self._failed = True
+            raise UpdateFailed(f"JMA AMeDAS fetch failed: {err}") from err
+
+    async def _setup(self) -> None:
+        table = await async_get_table(self.hass, AMEDAS_TABLE_URL, self._fetch_json)
+        fa = await async_get_table(self.hass, FORECAST_AREA_URL, self._fetch_json)
+        st = self._station_opt
+        if st == AMEDAS_AUTO or st not in table:
+            st = default_station(fa, self._office_code, self._class10_code)
+        self._table = table
+        self._cands = {e: fill_candidates(table, st, e) for e in ELEMENTS}
+        self._station = st
+
+    async def _fetch_point(self, code: str, latest: dt.datetime) -> dict | None:
+        """最新の時刻の区切り、無ければ 1 つ前の区切りの最新の観測。"""
+        for t in (latest, latest - timedelta(hours=3)):
+            url = AMEDAS_POINT_URL.format(code=code, block=block_name(t))
+            try:
+                p = parse_point(await self._fetch_json(url))
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("AMeDAS point %s: %s", url, err)
+                continue
+            if p is not None:
+                return p
+        return None
+
+    def _name(self, code: str) -> str:
+        return (self._table.get(code) or {}).get("kjName", code)
+
+    async def _update(self) -> dict[str, Any]:
+        if self._station is None:
+            await self._setup()
+        latest = dt.datetime.fromisoformat((await self._fetch_text(AMEDAS_LATEST_URL)).strip())
+        if (
+            self.data is not None
+            and latest == self._latest
+            and self._used
+            and all(t >= latest for t in self._used.values())
+        ):
+            return self.data
+
+        cache: dict[str, dict | None] = {}
+
+        async def get(code: str) -> dict | None:
+            if code not in cache:
+                cache[code] = await self._fetch_point(code, latest)
+            return cache[code]
+
+        main = await get(self._station)
+        values: dict[str, dict] = {}
+        times: dict[str, dt.datetime | None] = {k: None for k in _TIME_ELEMENT}
+        used: dict[str, dt.datetime] = {}
+        if main is not None:
+            used[self._station] = main["observed_at"]
+
+        def put(key: str, p: dict, code: str, km: float) -> None:
+            values[key] = {
+                "value": p["values"][key],
+                "station_code": code,
+                "station_name": self._name(code),
+                "distance_km": None if code == self._station else km,
+                "quality": p["quality"].get(key),
+                "observed_at": p["observed_at"],
+            }
+
+        for element, keys in ELEMENT_KEYS.items():
+            for code, km in self._cands[element]:
+                p = main if code == self._station else await get(code)
+                if p is None or not any(p["values"].get(k) is not None for k in keys):
+                    continue
+                extra = HOURLY_KEYS if element == "snow" else ()
+                for k in (*keys, *extra):
+                    if k in p["values"]:
+                        put(k, p, code, km)
+                for tk, el in _TIME_ELEMENT.items():
+                    if el == element:
+                        times[tk] = p["times"].get(tk)
+                used[code] = p["observed_at"]
+                break
+        if main is not None and "weather" in main["values"] and "weather" not in values:
+            put("weather", main, self._station, 0.0)
+        if not values:
+            raise UpdateFailed("no AMeDAS observation")
+
+        self._latest = latest
+        self._used = used
+        self._judge_rain(values)
+        self._failed = False
+        return {
+            "station": {"code": self._station, "name": self._name(self._station)},
+            "observed_at": main["observed_at"] if main else None,
+            "values": values,
+            "times": times,
+            "raining": self._raining,
+            "rain_station": (
+                {"code": values["precipitation10m"]["station_code"],
+                 "name": values["precipitation10m"]["station_name"]}
+                if "precipitation10m" in values else None
+            ),
+        }
+
+    def _judge_rain(self, values: dict[str, dict]) -> None:
+        src = values.get("precipitation10m") or values.get("precipitation1h")
+        if src is None:
+            return
+        obs = src["observed_at"]
+        if self._rain_obs is not None and obs <= self._rain_obs:
+            return
+        p10 = (values.get("precipitation10m") or {}).get("value")
+        p1h = (values.get("precipitation1h") or {}).get("value")
+        state, kind = rain_step(self._raining, p10, p1h)
+        if kind and not self._failed:
+            self.hass.bus.async_fire(EVENT_AMEDAS, {
+                "class20_code": self._class20_code,
+                "area_name": self._area_name,
+                "kind": kind,
+                "observed_at": obs.isoformat(),
+                "station_code": src["station_code"],
+                "station_name": src["station_name"],
+                "precipitation10m": p10,
+                "precipitation1h": p1h,
+            })
+        self._raining = state
+        self._rain_obs = obs
