@@ -53,3 +53,9 @@ def test_order_by_date_then_field():
     out = diff_days(prev, curr, TODAY)
     assert [(c["date"], c["field"]) for c in out] == [
         ("2026-12-10", "pop_max"), ("2026-12-11", "condition"), ("2026-12-11", "temp_max")]
+
+
+def test_pop_source_switch_skips_pop_short_to_short():
+    prev = [D("2026-12-11", source="short", pop_max=50, pop_source="week")]
+    curr = [D("2026-12-11", source="short", pop_max=70, pop_source="slots")]
+    assert diff_days(prev, curr, TODAY) == []

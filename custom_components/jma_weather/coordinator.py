@@ -23,6 +23,7 @@ from .const import (
     EVENT_INFO,
     EVENT_WARNING,
     FORECAST_AREA_URL,
+    FORECAST_OFFICE_ALIAS,
     FORECAST_SCAN_INTERVAL,
     FORECAST_URL,
     OVERVIEW_URL,
@@ -190,6 +191,7 @@ class JmaForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._session = session
         self._office_code = office_code
+        self._fetch_office = FORECAST_OFFICE_ALIAS.get(office_code, office_code)
         self._class10_code = class10_code
         self._class20_code = class20_code
         self._area_name = area_name
@@ -215,13 +217,18 @@ class JmaForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 wa = await self._fetch_json(WEEK_AREA_URL)
                 self._areas = resolve_areas(fa, wa, self._office_code, self._class10_code)
             fc = parse_forecast(
-                await self._fetch_json(FORECAST_URL.format(office=self._office_code)), self._areas
-            )
-            ov = parse_overview(
-                await self._fetch_json(OVERVIEW_URL.format(office=self._office_code))
+                await self._fetch_json(FORECAST_URL.format(office=self._fetch_office)), self._areas
             )
         except Exception as err:  # noqa: BLE001
             raise UpdateFailed(f"JMA forecast fetch failed: {err}") from err
+        # 概況は別に取り、失敗しても予報は止めない（前回の概況を使う）
+        try:
+            ov = parse_overview(
+                await self._fetch_json(OVERVIEW_URL.format(office=self._fetch_office))
+            )
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("JMA overview fetch failed: %s", err)
+            ov = self._last["overview"] or {"report_datetime": "", "headline": "", "text": ""}
 
         base = {
             "class10_code": self._class10_code,
@@ -246,6 +253,9 @@ class JmaForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     def _take(self, kind: str, cur: dict) -> tuple[dict, bool, dict | None]:
         """前回と比べ、(使う報, イベントを流すか, 前回) を返す。古い報は前回を使う。"""
         prev = self._last[kind]
+        if not cur["report_datetime"]:
+            # 発表時刻の無い報（取得失敗の代わりの空など）は記録せず、流さない
+            return (prev or cur), False, prev
         if prev is not None and is_older(cur["report_datetime"], prev["report_datetime"]):
             return prev, False, prev
         self._last[kind] = cur

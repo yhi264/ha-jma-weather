@@ -9,7 +9,7 @@ FIELDS = ("condition", "pop_max", "temp_max", "temp_min")
 def diff_days(prev_days: list[dict], curr_days: list[dict], today: dt.date) -> list[dict]:
     """前回と今回の両方にある日について、変わった項目の前後を返す。
 
-    今日の降水確率（枠が減るだけで変わる）と、週間→短期に出どころが替わった日の降水確率は比べない。
+    今日の降水確率（枠が減るだけで変わる）と、出どころ（週間の日の値 / 6 時間の枠）が替わった日の降水確率は比べない。
     """
     prev = {d["date"]: d for d in prev_days}
     today_s = today.isoformat()
@@ -20,7 +20,9 @@ def diff_days(prev_days: list[dict], curr_days: list[dict], today: dt.date) -> l
             continue
         for f in FIELDS:
             if f == "pop_max" and (
-                cur["date"] == today_s or (old.get("source") == "week" and cur.get("source") == "short")
+                cur["date"] == today_s
+                or (old.get("source") == "week" and cur.get("source") == "short")
+                or old.get("pop_source") != cur.get("pop_source")
             ):
                 continue
             before, after = old.get(f), cur.get(f)
