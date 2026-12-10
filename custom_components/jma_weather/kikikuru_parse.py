@@ -1,6 +1,7 @@
 """気象庁のキキクル（危険度分布）と指定河川洪水予報の地図データを読む。HA に依存しない純関数。"""
 from __future__ import annotations
 
+import gzip
 import math
 import struct
 from collections.abc import Iterable
@@ -119,6 +120,8 @@ def decode_mvt(data: bytes, layer: str) -> list[tuple[dict, list[list[tuple[floa
     out: list[tuple[dict, list[list[tuple[float, float]]]]] = []
     if not data:
         return out
+    if data[:2] == b"\x1f\x8b":  # served gzipped without Content-Encoding
+        data = gzip.decompress(data)
     for field, _w, lbuf in _fields(data):
         if field != 3:
             continue

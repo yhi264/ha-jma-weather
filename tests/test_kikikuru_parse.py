@@ -105,3 +105,10 @@ def test_geojson_lines():
         ({"level": 2}, [(2.0, 1.0), (4.0, 3.0)]),
     ]
     assert geojson_lines({"features": []}) == []
+
+
+def test_decode_mvt_gzip():
+    import gzip
+    data = mvt({"flood": [({"level": 2}, [[(0, 0), (4096, 4096)]])]})
+    assert decode_mvt(gzip.compress(data), "flood") == decode_mvt(data, "flood")
+    assert decode_mvt(gzip.compress(data), "flood")[0][0] == {"level": 2}

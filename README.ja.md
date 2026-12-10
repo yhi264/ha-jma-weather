@@ -10,7 +10,7 @@
 
 公式の防災情報XML（R06 集約通報 VPWS50）をポーリングし、地点ごとに「発表中の件数」を表す集約センサーと、現象ごと（雷・大雨・洪水…）の `binary_sensor` を提供します。
 
-> **ステータス：0.6.0（警報・注意報＋防災気象情報＋天気予報＋アメダス＋ナウキャスト＋イベント）。** ほかの気象庁の情報は下記ロードマップ参照。
+> **ステータス：0.7.0（警報・注意報＋防災気象情報＋天気予報＋アメダス＋ナウキャスト＋キキクル＋イベント）。** ほかの気象庁の情報は下記ロードマップ参照。
 
 ## 特長
 
@@ -74,7 +74,8 @@
 | `takashio` | 高潮 | 19 / 08 / 38 |
 | `kyoufuu` | 強風 | 15 |
 | `noumu` | 濃霧 | 20 |
-| `tokubetsu` | 特別警報（いずれか）集約 | 32 / 33 / 35 / 36 / 37 / 38 |
+| `dosha` | 土砂災害 | 29（表に無いコードでも名前に「土砂災害」を含むもの） |
+| `tokubetsu` | 特別警報（いずれか）集約 | 32 / 33 / 35 / 36 / 37 / 38（表に無いコードでも名前に「特別警報」を含むもの） |
 | `fuusetsu` | 風雪 | 13 |
 | `kansou` | 乾燥 | 21 |
 | `nadare` | なだれ | 22 |
@@ -265,6 +266,47 @@ automation:
           message: "あと {{ trigger.event.data.minutes }} 分ほどで雨が降りそうです"
 ```
 
+## キキクル（0.7.0）
+
+気象庁のキキクル（土砂災害・浸水害・洪水害の危険度分布）と指定河川洪水予報を、地点ごとにナウキャストの点で出します（10 分ごと）。
+
+- **土砂（`land`）と浸水（`inund`）** は、ナウキャストの点の 1 km 四方の値です。
+- **洪水（`flood`）と指定河川洪水予報（`river`）** は、点から半径の中にかかる川の区間のうち、いちばん高い値です（既定 2 km。オプションの「キキクルで川を探す半径」で変えられます）。
+
+| エンティティ | 値 |
+|---|---|
+| `sensor.jma_weather_<class20>_ks_land` | 0 なし、1 注意、2 警戒、3 危険、4 災害切迫 |
+| `sensor.jma_weather_<class20>_ks_inund` | 同上 |
+| `sensor.jma_weather_<class20>_ks_flood` | 同上（近くの川） |
+| `sensor.jma_weather_<class20>_ks_river` | 0 なし、2 氾濫注意、3 氾濫警戒、4 氾濫危険、5 氾濫発生 |
+| `binary_sensor.jma_weather_<class20>_ks_alert` | どれかが警戒レベル 3 相当以上（`land`・`inund`・`flood` は 2 以上、`river` は 3 以上）で `on`。属性 `elements` |
+
+属性: `label`（日本語の名前）、`alert_level`（警戒レベル相当）、`basetime`、`location_source`。`flood`・`river` に `radius_km`、`river` に `areas`（予報区間の名前）。読めない要素や、30 分より古いデータは `unknown` です。そのとき `ks_alert` は、ほかの要素がすでに警戒以上でなければ `off` ではなく `unknown` になります。
+
+### `jma_weather_kikikuru` — 段階が変わった
+
+要素ごとに、段階が上がったときも下がったときも流します。キー: `class20_code`・`area_name`・`element`（`land` / `inund` / `flood` / `river`）・`level`・`previous`・`direction`（`up` / `down`）・`label`・`alert_level`・`basetime`。`river` は `areas` も。起動直後の最初の取得と、直前が不明だったときは流しません。
+
+```yaml
+automation:
+  - alias: 土砂災害の危険度が高い
+    trigger:
+      - platform: event
+        event_type: jma_weather_kikikuru
+        event_data:
+          class20_code: "1310100"
+          element: land
+          direction: up
+    condition:
+      - "{{ trigger.event.data.level >= 3 }}"
+    action:
+      - service: notify.mobile_app
+        data:
+          message: "土砂キキクル: {{ trigger.event.data.label }}"
+```
+
+> 色と段階は気象庁の凡例と地図の設定に合わせています。公開の時点では、実際に危険度が出ている地図ではまだ確かめていません（12 月で大雨が無いため）。
+
 ## 複数地点
 
 統合を地点ごとに複数追加します（1 エントリー = 1 地点）。同一府県内の別地点も独立エントリーとして登録でき、エンティティ・デバイスは衝突しません（市町村コードで一意化）。
@@ -290,7 +332,7 @@ automation:
 
 ## ロードマップ
 
-- 洪水・土砂災害の危険度（キキクル）、文章の気象情報、台風・火山の情報
+- 文章の気象情報、台風・火山の情報
 
 ## 開発
 
