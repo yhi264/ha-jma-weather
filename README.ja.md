@@ -10,7 +10,7 @@
 
 公式の防災情報XML（R06 集約通報 VPWS50）をポーリングし、地点ごとに「発表中の件数」を表す集約センサーと、現象ごと（雷・大雨・洪水…）の `binary_sensor` を提供します。
 
-> **ステータス：0.8.0（警報・注意報＋防災気象情報＋天気予報＋アメダス＋ナウキャスト＋キキクル＋文章の気象情報＋イベント）。** ほかの気象庁の情報は下記ロードマップ参照。
+> **ステータス：0.9.0（警報・注意報＋防災気象情報＋天気予報＋アメダス＋ナウキャスト＋キキクル＋文章の気象情報＋台風・火山＋イベント）。** ほかの気象庁の情報は下記ロードマップ参照。
 
 ## 特長
 
@@ -65,17 +65,17 @@
 | group | 現象 | JMA コード |
 |---|---|---|
 | `kaminari` | 雷 | 14 |
-| `ooame` | 大雨 | 10 / 03 / 33 |
+| `ooame` | 大雨 | 10 / 03 / 43 / 33 |
 | `kozui` | 洪水 | 18 / 04 |
 | `boufuu` | 暴風 | 05 / 35 |
 | `boufuusetsu` | 暴風雪 | 02 / 32 |
 | `ooyuki` | 大雪 | 12 / 06 / 36 |
 | `nami` | 波浪 | 16 / 07 / 37 |
-| `takashio` | 高潮 | 19 / 08 / 38 |
+| `takashio` | 高潮 | 19 / 08 / 48 / 38 |
 | `kyoufuu` | 強風 | 15 |
 | `noumu` | 濃霧 | 20 |
-| `dosha` | 土砂災害 | 29（表に無いコードでも名前に「土砂災害」を含むもの） |
-| `tokubetsu` | 特別警報（いずれか）集約 | 32 / 33 / 35 / 36 / 37 / 38（表に無いコードでも名前に「特別警報」を含むもの） |
+| `dosha` | 土砂災害 | 29 / 09 / 49 / 39（表に無いコードでも名前に「土砂災害」を含むもの） |
+| `tokubetsu` | 特別警報（いずれか）集約 | 32 / 33 / 35 / 36 / 37 / 38 / 39（表に無いコードでも名前に「特別警報」を含むもの） |
 | `fuusetsu` | 風雪 | 13 |
 | `kansou` | 乾燥 | 21 |
 | `nadare` | なだれ | 22 |
@@ -92,7 +92,7 @@
 | entity_id suffix | 情報 |
 |---|---|
 | `doshakei` | 土砂災害警戒情報（市町村単位） |
-| `tatsumaki` | 竜巻注意情報（府県単位・約1時間有効） |
+| `tatsumaki` | 竜巻注意情報（目撃情報付きを含む。府県単位・約1時間有効） |
 | `kirokuame` | 記録的短時間大雨情報（府県単位） |
 
 属性: `info_type` / `report_datetime` / `headline`、竜巻は `valid_until`、土砂は `target_areas`。
@@ -344,6 +344,46 @@ automation:
 
 記録的短時間大雨（`kirokuame`）は、旧形式の府県気象情報に加えて、新しい形式の気象防災速報からも読みます。
 
+## 台風・火山（0.9.0）
+
+台風の暴風域に入る確率・最も近い台風・暴風域と、噴火警戒レベル・降灰を、地点ごとに出します。
+
+| エンティティ | 備考 |
+|---|---|
+| `sensor.jma_weather_<class20>_typhoon_prob_24h` | 地点の区域が台風の暴風域に入る確率（%、24 時間以内）。台風が複数あれば最大。台風が無ければ 0 |
+| `sensor.jma_weather_<class20>_typhoon_prob_5d` | 同じく 5 日以内 |
+| `sensor.jma_weather_<class20>_typhoon_distance` | 最も近い台風の中心までの距離（km）。台風が無ければ unknown |
+| `binary_sensor.jma_weather_<class20>_typhoon_storm` | 地点がいずれかの台風の暴風域の中なら `on` |
+| `sensor.jma_weather_<class20>_volcano_level` | 市町村が対象の火山と、地点から 60 km 以内の火山の、噴火警戒レベルの最大。無ければ 0 |
+| `binary_sensor.jma_weather_<class20>_ashfall` | やや多量以上の降灰予報（新しい形式では 0.1mm 以上）か、火山灰警報・注意報が市町村に出ている間 `on` |
+
+属性: 距離のセンサーは `number`・`name`・`name_kana`・`class`・`pressure`・`max_wind`・`location`・`storm_radius_km`・`report_datetime`・`others`（ほかの台風）。確率は `by_typhoon`・`report_datetime`。レベルは `volcanoes`（火山ごとに `relation` が `target`（市町村が対象）か `nearby`（60 km 以内）、`level`・`keyword`・`action`・`distance_km`）。降灰は `amount`・`volcano`・`until`・`source`（`forecast` / `warning`）。
+
+### `jma_weather_typhoon` — 台風の変化
+
+キー: `class20_code`・`area_name`・`kind`・`event_id`・`number`・`name`・`report_datetime`・`distance_km`。`kind` は `formed`（台風になった）・`warning_area`（予報の暴風警戒域が新しく地点にかかった。`eta` に最初にかかる予報の時刻）・`storm_entered`・`storm_left`。
+
+### `jma_weather_volcano` — 噴火警報・噴火速報・降灰
+
+キー: `class20_code`・`area_name`・`kind`・`volcano`・`volcano_code`・`info_type`・`report_datetime`・`headline`。`kind` は `warning`（`level`・`last_level`・`condition`）・`eruption`（噴火速報。市町村が対象か火山が 60 km 以内）・`ashfall`（降灰予報の速報・詳細か火山灰警報・注意報。`amount`）。
+
+```yaml
+automation:
+  - alias: 台風の暴風域に入った
+    trigger:
+      - platform: event
+        event_type: jma_weather_typhoon
+        event_data:
+          class20_code: "1310100"
+          kind: storm_entered
+    action:
+      - service: notify.mobile_app
+        data:
+          message: "台風{{ trigger.event.data.number }}号の暴風域に入りました"
+```
+
+> **注:** 台風の電文がどの配信に流れるかは、台風が出ている時期に実物で確かめていません（気象庁の見本で作っています）。火山灰警報・注意報は新しい制度で、名前は仮称です。
+
 ## 複数地点
 
 統合を地点ごとに複数追加します（1 エントリー = 1 地点）。同一府県内の別地点も独立エントリーとして登録でき、エンティティ・デバイスは衝突しません（市町村コードで一意化）。
@@ -369,7 +409,7 @@ automation:
 
 ## ロードマップ
 
-- 台風・火山の情報
+- 指定河川洪水予報（`kozui`）
 
 ## 開発
 

@@ -10,7 +10,7 @@ A [Home Assistant](https://www.home-assistant.io/) custom integration that expos
 
 It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and creates, per location, an aggregate sensor (number of active warnings) plus one `binary_sensor` per phenomenon (thunderstorm, heavy rain, flood, …).
 
-> **Status: 0.8.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + text weather information + events).** More JMA products are on the roadmap below.
+> **Status: 0.9.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + text weather information + typhoon & volcano + events).** More JMA products are on the roadmap below.
 
 ## Features
 
@@ -65,17 +65,17 @@ Options (changeable later): **update interval** in seconds (default `300` = 5 mi
 | group | Phenomenon | JMA codes |
 |---|---|---|
 | `kaminari` | Thunderstorm / 雷 | 14 |
-| `ooame` | Heavy rain / 大雨 | 10 / 03 / 33 |
+| `ooame` | Heavy rain / 大雨 | 10 / 03 / 43 / 33 |
 | `kozui` | Flood / 洪水 | 18 / 04 |
 | `boufuu` | Gale / 暴風 | 05 / 35 |
 | `boufuusetsu` | Snowstorm / 暴風雪 | 02 / 32 |
 | `ooyuki` | Heavy snow / 大雪 | 12 / 06 / 36 |
 | `nami` | High waves / 波浪 | 16 / 07 / 37 |
-| `takashio` | Storm surge / 高潮 | 19 / 08 / 38 |
+| `takashio` | Storm surge / 高潮 | 19 / 08 / 48 / 38 |
 | `kyoufuu` | Strong wind / 強風 | 15 |
 | `noumu` | Dense fog / 濃霧 | 20 |
-| `dosha` | Landslide / 土砂災害 | 29, and any other code whose name contains 土砂災害 |
-| `tokubetsu` | Emergency Warning (any) / 特別警報 | 32 / 33 / 35 / 36 / 37 / 38, and any other code whose name contains 特別警報 |
+| `dosha` | Landslide / 土砂災害 | 29 / 09 / 49 / 39, and any other code whose name contains 土砂災害 |
+| `tokubetsu` | Emergency Warning (any) / 特別警報 | 32 / 33 / 35 / 36 / 37 / 38 / 39, and any other code whose name contains 特別警報 |
 | `fuusetsu` | Snow & wind / 風雪 | 13 |
 | `kansou` | Dry air / 乾燥 | 21 |
 | `nadare` | Avalanche / なだれ | 22 |
@@ -92,7 +92,7 @@ Options (changeable later): **update interval** in seconds (default `300` = 5 mi
 | entity_id suffix | Information |
 |---|---|
 | `doshakei` | Landslide warning (土砂災害警戒情報) — municipality-level |
-| `tatsumaki` | Tornado advisory (竜巻注意情報) — prefecture-level, ~1h validity |
+| `tatsumaki` | Tornado advisory (竜巻注意情報, including the eyewitness version) — prefecture-level, ~1h validity |
 | `kirokuame` | Record short-time heavy rain (記録的短時間大雨情報) — prefecture-level |
 
 Attributes: `info_type`, `report_datetime`, `headline`, plus `valid_until` (tornado) and `target_areas` (landslide).
@@ -344,6 +344,29 @@ automation:
 
 Record short-time heavy rain (`kirokuame`) is now also read from the new 気象防災速報 format, in addition to the old 府県気象情報.
 
+## Typhoon and volcano (0.9.0)
+
+Per location: the probability of entering a typhoon's storm area, the nearest typhoon, whether you are inside a storm area, the volcanic alert level, and ashfall.
+
+| Entity | Notes |
+|---|---|
+| `sensor.jma_weather_<class20>_typhoon_prob_24h` | Probability (%) that your area enters a typhoon's storm area within 24 h. Maximum over typhoons; 0 when there is none |
+| `sensor.jma_weather_<class20>_typhoon_prob_5d` | The same within 5 days |
+| `sensor.jma_weather_<class20>_typhoon_distance` | Distance (km) to the nearest typhoon centre; unknown when there is none |
+| `binary_sensor.jma_weather_<class20>_typhoon_storm` | `on` while you are inside a typhoon's storm area |
+| `sensor.jma_weather_<class20>_volcano_level` | Highest volcanic alert level among volcanoes whose warning targets your municipality or that lie within 60 km; 0 when none |
+| `binary_sensor.jma_weather_<class20>_ashfall` | `on` while an ashfall forecast of "moderate" or more (0.1 mm or more in the new format), or a volcanic ash warning/advisory, covers your municipality |
+
+### `jma_weather_typhoon`
+
+Keys: `class20_code`, `area_name`, `kind`, `event_id`, `number`, `name`, `report_datetime`, `distance_km`. `kind` is `formed`, `warning_area` (the forecast storm-warning area newly covers you; `eta` is the first forecast time), `storm_entered` or `storm_left`.
+
+### `jma_weather_volcano`
+
+Keys: `class20_code`, `area_name`, `kind`, `volcano`, `volcano_code`, `info_type`, `report_datetime`, `headline`. `kind` is `warning` (`level`, `last_level`, `condition`), `eruption` (eruption flash for your municipality or a volcano within 60 km) or `ashfall` (`amount`).
+
+> **Note:** The typhoon messages were built from JMA's published samples; which feed carries them has not yet been confirmed with a live typhoon. Volcanic ash warnings/advisories are a new product whose names are provisional.
+
 ## Multiple locations
 
 Add the integration once per location (1 config entry = 1 location). Locations in the same prefecture register as independent entries; entities and devices never collide (keyed by municipality code).
@@ -369,7 +392,7 @@ Data: Japan Meteorological Agency disaster-prevention information (`https://www.
 
 ## Roadmap
 
-- Typhoon and volcano information
+- Designated-river flood forecasts (`kozui`)
 
 ## Development
 
