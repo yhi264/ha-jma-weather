@@ -190,3 +190,47 @@ async def test_kikikuru_failure_keeps_entry_loaded(hass, setup_forecast_entry):
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.kikikuru.last_update_success is False
     assert hass.states.get("sensor.jma_weather_1310100_warnings") is not None
+
+
+async def test_no_event_after_whole_update_failure(hass):
+    events = async_capture_events(hass, EVENT_KIKIKURU)
+    fake = KikikuruFake()
+    c = _coord(hass, fake)
+    await c.async_refresh()
+    fake.fail_times = True
+    await _step(c, fake)
+    assert c.last_update_success is False
+    fake.fail_times = False
+    await _step(c, fake, land=(255, 40, 0))
+    await hass.async_block_till_done()
+    assert c.data["land"]["level"] == 2
+    assert events == []
+    await _step(c, fake, land=(170, 0, 170))
+    await hass.async_block_till_done()
+    assert [e.data["level"] for e in events] == [3]
+
+
+async def test_numeric_string_level_counts(hass):
+    fake = KikikuruFake()
+    fake.river = [({"level": "4", "fcstAreaNameJP": "A川"}, _line(1.0))]
+    c = _coord(hass, fake)
+    await c.async_refresh()
+    assert c.data["river"]["level"] == 4
+
+
+async def test_non_numeric_level_unknown(hass):
+    fake = KikikuruFake()
+    fake.river = [({"level": "high", "fcstAreaNameJP": "A川"}, _line(1.0))]
+    fake.flood = [(2, _line(1.0))]
+    c = _coord(hass, fake)
+    await c.async_refresh()
+    assert c.data["river"]["level"] is None
+    assert c.data["flood"]["level"] == 2
+
+
+async def test_missing_level_feature_ignored(hass):
+    fake = KikikuruFake()
+    fake.river = [({"fcstAreaNameJP": "A川"}, _line(1.0))]
+    c = _coord(hass, fake)
+    await c.async_refresh()
+    assert c.data["river"]["level"] == 0

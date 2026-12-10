@@ -737,6 +737,21 @@ class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 _KIKIKURU_ELEMENTS = ("land", "inund", "flood", "river")
 
 
+def _feature_level(props: dict) -> int | None:
+    """地物の level。無ければ None（数えない）。数字でも数字の文字列でもなければ例外（要素を unknown に）。"""
+    level = props.get("level")
+    if level is None:
+        return None
+    if isinstance(level, bool):
+        raise ValueError(f"unexpected level {level!r}")
+    if isinstance(level, (int, float)):
+        return int(level)
+    try:
+        return int(float(str(level)))
+    except ValueError as err:
+        raise ValueError(f"unexpected level {level!r}") from err
+
+
 def _alert_level(element: str, level: int | None) -> int | None:
     if not level:
         return None
@@ -804,6 +819,8 @@ class JmaKikikuruCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         try:
             data = await self._update()
         except Exception as err:  # noqa: BLE001
+            # forget the levels so the first success afterwards does not compare across the outage
+            self._prev_level = {el: None for el in _KIKIKURU_ELEMENTS}
             raise UpdateFailed(f"JMA kikikuru fetch failed: {err}") from err
         return data
 
@@ -837,11 +854,11 @@ class JmaKikikuruCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue  # outside JMA's coverage (sea)
             feats = await self.hass.async_add_executor_job(decode_mvt, data, "flood")
             for props, parts in feats:
-                level = props.get("level")
-                if not isinstance(level, (int, float)):
+                level = _feature_level(props)
+                if level is None:
                     continue
                 for part in parts:
-                    lines.append((int(level), [tile_xy_to_latlon(z, x, y, u, v) for u, v in part]))
+                    lines.append((level, [tile_xy_to_latlon(z, x, y, u, v) for u, v in part]))
         return max_level_near(lines, lat, lon, self.radius_km)
 
     async def _river(self, t, lat: float, lon: float) -> dict:
@@ -849,9 +866,9 @@ class JmaKikikuruCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for element in ("designated_river", "designated_river_nation"):
             doc = await self._fetch_json(self._url(t, element) + "data.geojson")
             for props, pts in geojson_lines(doc):
-                level = props.get("level")
-                if isinstance(level, (int, float)) and line_within(pts, lat, lon, self.radius_km):
-                    hits.append((int(level), str(props.get("fcstAreaNameJP") or "")))
+                level = _feature_level(props)
+                if level is not None and line_within(pts, lat, lon, self.radius_km):
+                    hits.append((level, str(props.get("fcstAreaNameJP") or "")))
         level = max((lv for lv, _ in hits), default=0)
         areas: list[str] = []
         for _lv, name in sorted(hits, key=lambda h: -h[0]):
