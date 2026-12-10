@@ -109,3 +109,85 @@ def png(px=None, py=None, color=None) -> bytes:
 
 def ts(t: dt.datetime) -> str:
     return t.strftime("%Y%m%d%H%M%S")
+
+
+# --- fake JMA for the coordinator ---
+
+import re  # noqa: E402
+
+from custom_components.jma_weather.nowcast_parse import tile_pixel  # noqa: E402
+
+UTC = dt.UTC
+B0 = dt.datetime(2026, 12, 10, 0, 0, tzinfo=UTC)  # 09:00 JST
+OITA = (33.2382, 131.6126)
+
+
+class KikikuruFake:
+    """時刻の一覧・PNG・MVT・GeoJSON を返す偽の気象庁。
+
+    land / inund: 点の画素の色（None は透明）。flood: [(level, [(lat, lon), ...])]。
+    river / river_nation: [(props, [(lat, lon), ...])]。none_tiles: {(element, x, y)} は 404。
+    fail: {element} は例外。fail_times は時刻の一覧の例外。
+    """
+
+    def __init__(self, loc=OITA):
+        self.loc = loc
+        self.base = B0
+        self.land = None
+        self.inund = None
+        self.flood: list = []
+        self.river: list = []
+        self.river_nation: list = []
+        self.none_tiles: set = set()
+        self.fail: set = set()
+        self.fail_times = False
+        self.calls: list[str] = []
+
+    def _rows(self):
+        return [{"basetime": ts(self.base - dt.timedelta(minutes=10 * k)), "member": f"immed{k}",
+                 "validtime": ts(self.base - dt.timedelta(minutes=10 * k)),
+                 "elements": ["land", "inund", "flood", "designated_river", "designated_river_nation"]}
+                for k in range(3)]
+
+    async def json(self, url):
+        self.calls.append(url)
+        if url.endswith("targetTimes.json"):
+            if self.fail_times:
+                raise OSError("down")
+            return self._rows()
+        m = re.search(r"/surf/(\w+)/data\.geojson", url)
+        assert m, url
+        el = m.group(1)
+        if el in self.fail or ("river" in self.fail):
+            raise OSError("down")
+        feats = self.river if el == "designated_river" else self.river_nation
+        return {"type": "FeatureCollection", "features": [
+            {"type": "Feature", "properties": p,
+             "geometry": {"type": "LineString", "coordinates": [[lon, lat] for lat, lon in pts]}}
+            for p, pts in feats]}
+
+    async def tile(self, url):
+        self.calls.append(url)
+        m = re.search(r"/risk/(\d{14})/(\w+)/(\d{14})/surf/(\w+)/(\d+)/(\d+)/(\d+)\.(png|pbf)$", url)
+        assert m, url
+        el, z, x, y = m.group(4), int(m.group(5)), int(m.group(6)), int(m.group(7))
+        if el in self.fail:
+            raise OSError("down")
+        if (el, x, y) in self.none_tiles:
+            return None
+        if el in ("land", "inund"):
+            color = getattr(self, el)
+            tx, ty, px, py = tile_pixel(*self.loc, z)
+            if color is None or (tx, ty) != (x, y):
+                return png()
+            return png(px, py, color)
+        feats = []
+        for level, pts in self.flood:
+            part = []
+            for lat, lon in pts:
+                n = 2**z
+                fx = (lon + 180.0) / 360.0 * n
+                fy = (1.0 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2.0 * n
+                part.append((int((fx - x) * 4096), int((fy - y) * 4096)))
+            feats.append(({"level": level, "type": "pref"}, [part]))
+        return mvt({"flood": feats}) if feats else b""

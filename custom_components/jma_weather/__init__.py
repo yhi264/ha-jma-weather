@@ -10,11 +10,13 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
     AMEDAS_AUTO, CONF_AMEDAS_STATION, CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20,
-    CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD, CONF_OFFICE,
+    CONF_KIKIKURU_RADIUS, CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD, CONF_OFFICE,
+    DEFAULT_KIKIKURU_RADIUS,
     CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
 )
 from .coordinator import (
-    JmaAmedasCoordinator, JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaNowcastCoordinator,
+    JmaAmedasCoordinator, JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaKikikuruCoordinator,
+    JmaNowcastCoordinator,
     JmaWarningCoordinator,
 )
 
@@ -30,6 +32,7 @@ class JmaRuntimeData:
     forecast: JmaForecastCoordinator
     amedas: JmaAmedasCoordinator
     nowcast: JmaNowcastCoordinator
+    kikikuru: JmaKikikuruCoordinator
 
 
 type JmaConfigEntry = ConfigEntry[JmaRuntimeData]
@@ -100,8 +103,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     )
     await nowcast.async_refresh()
 
+    # キキクル（地点ごと、ナウキャストの座標）。取得に失敗しても entry は止めない
+    kikikuru = JmaKikikuruCoordinator(
+        hass,
+        session=session,
+        class20_code=entry.data[CONF_CLASS20],
+        area_name=entry.data.get(CONF_AREA_NAME, ""),
+        nowcast=nowcast,
+        radius_km=float(entry.options.get(CONF_KIKIKURU_RADIUS, DEFAULT_KIKIKURU_RADIUS)),
+    )
+    await kikikuru.async_refresh()
+
     entry.runtime_data = JmaRuntimeData(
-        warning=warning, bosai=bosai, forecast=forecast, amedas=amedas, nowcast=nowcast
+        warning=warning, bosai=bosai, forecast=forecast, amedas=amedas, nowcast=nowcast,
+        kikikuru=kikikuru,
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))

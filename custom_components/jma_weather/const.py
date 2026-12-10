@@ -139,3 +139,13 @@ CONF_NOWCAST_THRESHOLD = "nowcast_rain_threshold"
 HEAVY_RAIN_MM_H = 20.0
 NOWCAST_GATE_MINUTES = 15
 NOWCAST_MAX_AGE_MINUTES = 30
+
+# --- Phase E: kikikuru (risk maps) and designated river flood forecasts ---
+KIKIKURU_TIMES_URL = "https://www.jma.go.jp/bosai/jmatile/data/risk/targetTimes.json"
+KIKIKURU_DATA_URL = "https://www.jma.go.jp/bosai/jmatile/data/risk/{base}/{member}/{valid}/surf/{element}/"
+KIKIKURU_SCAN_INTERVAL = 600
+EVENT_KIKIKURU = "jma_weather_kikikuru"
+CONF_KIKIKURU_RADIUS = "kikikuru_radius_km"
+DEFAULT_KIKIKURU_RADIUS = 2.0
+KIKIKURU_MAX_AGE_MINUTES = 30
+KIKIKURU_ZOOM = 10

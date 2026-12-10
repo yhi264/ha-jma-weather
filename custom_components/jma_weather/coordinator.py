@@ -24,6 +24,12 @@ from .const import (
     AMEDAS_TABLE_URL,
     EVENT_AMEDAS,
     EVENT_NOWCAST,
+    EVENT_KIKIKURU,
+    KIKIKURU_DATA_URL,
+    KIKIKURU_MAX_AGE_MINUTES,
+    KIKIKURU_SCAN_INTERVAL,
+    KIKIKURU_TIMES_URL,
+    KIKIKURU_ZOOM,
     BOSAI_FEED_URL,
     HEAVY_RAIN_MM_H,
     NOWCAST_GATE_MINUTES,
@@ -50,6 +56,18 @@ from .const import (
 from .events import diff_info, diff_warnings, is_older, merge_info_last
 from .forecast_events import diff_days
 from .forecast_parse import parse_forecast, parse_overview, resolve_areas
+from .kikikuru_parse import (
+    KIKIKURU_LABELS,
+    RISK_COLORS,
+    RIVER_LABELS,
+    decode_mvt,
+    geojson_lines,
+    line_within,
+    max_level_near,
+    risk_time,
+    tile_xy_to_latlon,
+    tiles_for_radius,
+)
 from .nowcast_parse import (
     RAIN_COLORS, THUNDER_COLORS, TORNADO_COLORS, EventGate, classify, n3_times, parse_time,
     rain_times, summarize, tile_pixel,
@@ -569,6 +587,12 @@ class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._first = False
         return data
 
+    async def async_location(self) -> tuple[tuple[float, float], str]:
+        """ナウキャストの座標と location_source（まだなら決める）。キキクルが使う。"""
+        if self._source is None:
+            await self._resolve_location()
+        return self._location, self._source
+
     async def _resolve_location(self) -> None:
         if self._location is not None:
             self._source = "option"
@@ -708,3 +732,188 @@ class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             s = summarize(now, el["series"], level)
             if self._gates[kind].step(s["any"], now, emit):
                 self._fire(kind, now, {"level": el["max"], "minutes": s["start_in"]})
+
+
+_KIKIKURU_ELEMENTS = ("land", "inund", "flood", "river")
+
+
+def _alert_level(element: str, level: int | None) -> int | None:
+    if not level:
+        return None
+    return level if element == "river" else level + 1
+
+
+def _label(element: str, level: int | None) -> str | None:
+    if level is None:
+        return None
+    return (RIVER_LABELS if element == "river" else KIKIKURU_LABELS).get(level, str(level))
+
+
+class JmaKikikuruCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """地点ごとのキキクル（土砂・浸水・洪水）と指定河川洪水予報。段階の変化で jma_weather_kikikuru を流す。"""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        session,
+        class20_code: str,
+        area_name: str,
+        nowcast: JmaNowcastCoordinator,
+        radius_km: float = 2.0,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"{DOMAIN}_kikikuru_{class20_code}",
+            update_interval=timedelta(seconds=KIKIKURU_SCAN_INTERVAL),
+        )
+        self._session = session
+        self._class20_code = class20_code
+        self._area_name = area_name
+        self._nowcast = nowcast
+        self.radius_km = radius_km
+        self._source: str | None = None
+        self._base: str | None = None
+        self._basetime: dt.datetime | None = None
+        self._result: dict[str, dict] = {el: self._unknown(el) for el in _KIKIKURU_ELEMENTS}
+        self._prev_level: dict[str, int | None] = {el: None for el in _KIKIKURU_ELEMENTS}
+        self._el_failed: dict[str, bool] = {el: False for el in _KIKIKURU_ELEMENTS}
+        self._first = True
+        self._warned_colors: set[tuple] = set()
+
+    @staticmethod
+    def _unknown(element: str) -> dict:
+        return {"level": None, "areas": []} if element == "river" else {"level": None}
+
+    def _now(self) -> dt.datetime:
+        return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
+
+    async def _fetch_json(self, url: str) -> Any:
+        async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+            resp.raise_for_status()
+            return await resp.json(content_type=None)
+
+    async def _fetch_tile(self, url: str) -> bytes | None:
+        async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+            if resp.status == 404:
+                return None
+            resp.raise_for_status()
+            return await resp.read()
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        try:
+            data = await self._update()
+        except Exception as err:  # noqa: BLE001
+            raise UpdateFailed(f"JMA kikikuru fetch failed: {err}") from err
+        return data
+
+    def _url(self, t: tuple[str, str, str], element: str) -> str:
+        return KIKIKURU_DATA_URL.format(base=t[0], member=t[1], valid=t[2], element=element)
+
+    async def _pixel_level(self, t, element: str, lat: float, lon: float) -> int:
+        x, y, px, py = tile_pixel(lat, lon, KIKIKURU_ZOOM)
+        url = self._url(t, element) + f"{KIKIKURU_ZOOM}/{x}/{y}.png"
+        data = await async_get_tile(self.hass, url, self._fetch_tile)
+        if data is None:
+            raise UpdateFailed(f"{element} tile missing")
+        rgba = await self.hass.async_add_executor_job(_read_pixel, data, px, py)
+        level = classify(rgba, RISK_COLORS)
+        if level is None:
+            if rgba[:3] not in self._warned_colors:
+                self._warned_colors.add(rgba[:3])
+                _LOGGER.warning("Unknown kikikuru colour %s in %s", rgba, element)
+            raise UpdateFailed(f"unknown colour in {element}")
+        return level
+
+    async def _flood_level(self, t, lat: float, lon: float) -> int:
+        z = KIKIKURU_ZOOM
+        lines: list[tuple[int, list[tuple[float, float]]]] = []
+        for i, (x, y) in enumerate(tiles_for_radius(lat, lon, self.radius_km, z)):
+            url = self._url(t, "flood") + f"{z}/{x}/{y}.pbf"
+            data = await async_get_tile(self.hass, url, self._fetch_tile)
+            if data is None:
+                if i == 0:
+                    raise UpdateFailed("flood tile missing")
+                continue  # outside JMA's coverage (sea)
+            feats = await self.hass.async_add_executor_job(decode_mvt, data, "flood")
+            for props, parts in feats:
+                level = props.get("level")
+                if not isinstance(level, (int, float)):
+                    continue
+                for part in parts:
+                    lines.append((int(level), [tile_xy_to_latlon(z, x, y, u, v) for u, v in part]))
+        return max_level_near(lines, lat, lon, self.radius_km)
+
+    async def _river(self, t, lat: float, lon: float) -> dict:
+        hits: list[tuple[int, str]] = []
+        for element in ("designated_river", "designated_river_nation"):
+            doc = await self._fetch_json(self._url(t, element) + "data.geojson")
+            for props, pts in geojson_lines(doc):
+                level = props.get("level")
+                if isinstance(level, (int, float)) and line_within(pts, lat, lon, self.radius_km):
+                    hits.append((int(level), str(props.get("fcstAreaNameJP") or "")))
+        level = max((lv for lv, _ in hits), default=0)
+        areas: list[str] = []
+        for _lv, name in sorted(hits, key=lambda h: -h[0]):
+            if name and name not in areas:
+                areas.append(name)
+        return {"level": level, "areas": areas}
+
+    async def _element(self, element: str, t, lat: float, lon: float) -> dict:
+        if element in ("land", "inund"):
+            return {"level": await self._pixel_level(t, element, lat, lon)}
+        if element == "flood":
+            return {"level": await self._flood_level(t, lat, lon)}
+        return await self._river(t, lat, lon)
+
+    async def _update(self) -> dict[str, Any]:
+        (lat, lon), self._source = await self._nowcast.async_location()
+        t = risk_time(await self._fetch_json(KIKIKURU_TIMES_URL))
+        if t is None:
+            raise UpdateFailed("no latest kikikuru time")
+        new_base = t[0] != self._base
+        self._base = t[0]
+        self._basetime = parse_time(t[0])
+        emit_ok = not self._first
+        stale = self._now() - self._basetime > timedelta(minutes=KIKIKURU_MAX_AGE_MINUTES)
+        for el in _KIKIKURU_ELEMENTS:
+            if stale:
+                self._result[el] = self._unknown(el)
+                continue
+            if not new_base and self._result[el]["level"] is not None:
+                continue
+            try:
+                self._result[el] = await self._element(el, t, lat, lon)
+                failed = False
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("kikikuru %s failed: %s", el, err)
+                self._result[el] = self._unknown(el)
+                failed = True
+            level = self._result[el]["level"]
+            prev = self._prev_level[el]
+            if (emit_ok and not self._el_failed[el] and level is not None and prev is not None
+                    and level != prev):
+                self._fire(el, level, prev)
+            self._el_failed[el] = failed
+            self._prev_level[el] = level
+        if stale:
+            self._prev_level = {el: None for el in _KIKIKURU_ELEMENTS}
+        self._first = False
+        return {"location_source": self._source, "basetime": self._basetime,
+                **{el: dict(self._result[el]) for el in _KIKIKURU_ELEMENTS}}
+
+    def _fire(self, element: str, level: int, previous: int) -> None:
+        data = {
+            "class20_code": self._class20_code,
+            "area_name": self._area_name,
+            "element": element,
+            "level": level,
+            "previous": previous,
+            "direction": "up" if level > previous else "down",
+            "label": _label(element, level),
+            "alert_level": _alert_level(element, level),
+            "basetime": self._basetime.isoformat() if self._basetime else None,
+        }
+        if element == "river":
+            data["areas"] = list(self._result["river"]["areas"])
+        self.hass.bus.async_fire(EVENT_KIKIKURU, data)
