@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from .const import LEVEL_ADVISORY, LEVEL_SPECIAL, LEVEL_WARNING, PHENOMENA, code_info
+from .const import LEVEL_ADVISORY, LEVEL_SPECIAL, LEVEL_WARNING, PHENOMENA, kind_of, phenomenon_of
 
 _KIND_RANK = {LEVEL_ADVISORY: 1, LEVEL_WARNING: 2, LEVEL_SPECIAL: 3}
 _PHENOMENON_NAME = {p["group"]: p["name"] for p in PHENOMENA}
@@ -19,7 +19,8 @@ def _strongest_by_group(area: dict[str, Any] | None) -> dict[str, dict[str, Any]
     """地点の警報一覧から、現象グループごとに最も強い報を返す。"""
     out: dict[str, dict[str, Any]] = {}
     for w in (area or {}).get("warnings", []):
-        _name, kind, group = code_info(w["code"])
+        kind = kind_of(w["code"], w.get("name", ""))
+        group = phenomenon_of(w["code"], w.get("name", ""))
         if group == "unknown":
             # 表に無いコードは 1 つにまとめず、コードごとに別の現象として扱う
             group = f"unknown_{w['code']}"

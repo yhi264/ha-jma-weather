@@ -6,7 +6,7 @@ from typing import Any
 
 from defusedxml import ElementTree as ET  # XXE/DoS 対策。HA core 非同梱のため依存に明示済
 
-from .const import LEVEL_SPECIAL, code_info
+from .const import LEVEL_SPECIAL, kind_of
 
 # active とみなさない Status
 _INACTIVE_STATUS = ("解除", "発表警報・注意報はなし", "")
@@ -94,7 +94,7 @@ def parse_warnings_r06(
             "count": len(warnings),
             "summary": "・".join(w["name"] for w in warnings) if warnings else "なし",
             "has_special_warning": any(
-                code_info(w["code"])[1] == LEVEL_SPECIAL for w in warnings
+                kind_of(w["code"], w["name"]) == LEVEL_SPECIAL for w in warnings
             ),
             "max_level": max(levels) if levels else None,
             "report_datetime": report_dt,

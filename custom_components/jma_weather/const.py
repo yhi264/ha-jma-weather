@@ -54,12 +54,33 @@ WARNING_CODES: dict[str, tuple[str, str, str]] = {
     "24": ("霜注意報", LEVEL_ADVISORY, "shimo"),
     "25": ("着氷注意報", LEVEL_ADVISORY, "chakuhyou"),
     "26": ("着雪注意報", LEVEL_ADVISORY, "chakusetsu"),
+    "29": ("レベル２土砂災害注意報", LEVEL_ADVISORY, "dosha"),
 }
 
 
 def code_info(code: str) -> tuple[str, str, str]:
     """コードから (名称, 区分, 現象グループ) を返す。未知コードは安全側に処理。"""
     return WARNING_CODES.get(code, (f"不明な警報({code})", LEVEL_ADVISORY, "unknown"))
+
+
+def kind_of(code: str, name: str = "") -> str:
+    """区分（特別警報・警報・注意報）。表に無いコードは名前から決める。"""
+    if code in WARNING_CODES:
+        return WARNING_CODES[code][1]
+    if "特別警報" in name:
+        return LEVEL_SPECIAL
+    if "警報" in name:
+        return LEVEL_WARNING
+    return LEVEL_ADVISORY
+
+
+def phenomenon_of(code: str, name: str = "") -> str:
+    """現象グループ。表に無いコードでも、名前に「土砂災害」を含めば dosha。"""
+    if code in WARNING_CODES:
+        return WARNING_CODES[code][2]
+    if "土砂災害" in name:
+        return "dosha"
+    return "unknown"
 
 
 # 現象グループ（binary_sensor 1個 = 1現象）。codes はそのグループに属する全コード。
@@ -75,6 +96,7 @@ PHENOMENA: list[dict] = [
     {"group": "takashio", "name": "高潮", "codes": ["19", "08", "38"], "enabled_default": True},
     {"group": "kyoufuu", "name": "強風", "codes": ["15"], "enabled_default": True},
     {"group": "noumu", "name": "濃霧", "codes": ["20"], "enabled_default": True},
+    {"group": "dosha", "name": "土砂災害", "codes": ["29"], "enabled_default": True},
     {"group": "tokubetsu", "name": "特別警報", "codes": ["32", "33", "35", "36", "37", "38"], "enabled_default": True},
     # 全種別を既定で有効（不要なものは HA のエンティティ設定で個別に無効化可能）
     {"group": "fuusetsu", "name": "風雪", "codes": ["13"], "enabled_default": True},
