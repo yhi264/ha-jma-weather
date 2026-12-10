@@ -11,6 +11,7 @@
     }
   },
   "options": {
-    "step": {"init": {"title": "JMA Weather options", "data": {"scan_interval": "Update interval (seconds)", "amedas_station": "AMeDAS station"}, "data_description": {"amedas_station": "Auto uses the station of the temperature forecast. Missing elements are filled from nearby stations."}}}
-  }
+    "step": {"init": {"title": "JMA Weather options", "data": {"scan_interval": "Update interval (seconds)", "amedas_station": "AMeDAS station", "nowcast_custom_location": "Choose the nowcast location myself", "nowcast_location": "Nowcast location", "nowcast_rain_threshold": "Rain start threshold"}, "data_description": {"amedas_station": "Auto uses the station of the temperature forecast. Missing elements are filled from nearby stations.", "nowcast_custom_location": "When off, the nowcast is read at the AMeDAS station's location.", "nowcast_location": "Used only when the option above is on.", "nowcast_rain_threshold": "Rain at or above this counts as rain for the nowcast sensors and events."}}}
+  },
+  "selector": {"rain_threshold": {"options": {"1": "1 mm/h or more", "0": "Include light rain (under 1 mm/h)"}}}
 }
