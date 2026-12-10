@@ -11,8 +11,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .amedas_parse import (
-    ELEMENT_KEYS, ELEMENTS, HOURLY_KEYS, block_name, default_station, fill_candidates,
-    parse_point, rain_step,
+    ELEMENT_KEYS, ELEMENTS, HOURLY_KEYS, block_name, fill_candidates, parse_point, rain_step,
+    resolve_station,
 )
 from .bosai_feed import parse_feed, relevant_entries
 from .bosai_parse import parse_doshakei, parse_kirokuame, parse_tatsumaki
@@ -340,9 +340,7 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     async def _setup(self) -> None:
         table = await async_get_table(self.hass, AMEDAS_TABLE_URL, self._fetch_json)
         fa = await async_get_table(self.hass, FORECAST_AREA_URL, self._fetch_json)
-        st = self._station_opt
-        if st == AMEDAS_AUTO or st not in table:
-            st = default_station(fa, self._office_code, self._class10_code)
+        st = resolve_station(table, fa, self._office_code, self._class10_code, self._station_opt)
         self._table = table
         self._cands = {e: fill_candidates(table, st, e) for e in ELEMENTS}
         self._station = st
