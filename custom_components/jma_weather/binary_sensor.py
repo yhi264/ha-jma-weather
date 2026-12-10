@@ -15,6 +15,7 @@ from .device import jma_device_info
 from .kikikuru_entities import JmaKikikuruAlertBinarySensor
 from .nowcast_entities import JmaNowcastRainBinarySensor
 from .text_entities import JmaSenjoBinarySensor
+from .typhoon_volcano_entities import JmaAshfallBinarySensor, JmaTyphoonStormBinarySensor
 
 _LEVEL_RANK = {"特別警報": 3, "警報": 2, "注意報": 1}
 
@@ -36,6 +37,7 @@ async def async_setup_entry(
     entities.append(JmaNowcastRainBinarySensor(entry))
     entities.append(JmaKikikuruAlertBinarySensor(entry))
     entities.append(JmaSenjoBinarySensor(entry))
+    entities += [JmaTyphoonStormBinarySensor(entry), JmaAshfallBinarySensor(entry)]
     async_add_entities(entities)
 
 

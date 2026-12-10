@@ -25,6 +25,9 @@ from .forecast_parse import day_for, pop_now
 from .kikikuru_entities import KIKIKURU_SENSORS, JmaKikikuruSensor
 from .nowcast_entities import NOWCAST_SENSORS, JmaNowcastSensor
 from .text_entities import TEXT_SENSORS, JmaTextSensor
+from .typhoon_volcano_entities import (
+    TYPHOON_PROB_SENSORS, JmaTyphoonDistanceSensor, JmaTyphoonProbSensor, JmaVolcanoLevelSensor,
+)
 
 _EMPTY = {"count": 0, "summary": "なし", "warnings": [],
           "has_special_warning": False, "max_level": None, "report_datetime": ""}
@@ -39,6 +42,8 @@ async def async_setup_entry(
     entities += [JmaNowcastSensor(entry, d) for d in NOWCAST_SENSORS]
     entities += [JmaKikikuruSensor(entry, k) for k in KIKIKURU_SENSORS]
     entities += [JmaTextSensor(entry, k) for k in TEXT_SENSORS]
+    entities += [JmaTyphoonProbSensor(entry, k) for k in TYPHOON_PROB_SENSORS]
+    entities += [JmaTyphoonDistanceSensor(entry), JmaVolcanoLevelSensor(entry)]
     async_add_entities(entities)
 
 
