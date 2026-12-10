@@ -24,6 +24,7 @@ from .device import jma_device_info
 from .forecast_parse import day_for, pop_now
 from .kikikuru_entities import KIKIKURU_SENSORS, JmaKikikuruSensor
 from .nowcast_entities import NOWCAST_SENSORS, JmaNowcastSensor
+from .text_entities import TEXT_SENSORS, JmaTextSensor
 
 _EMPTY = {"count": 0, "summary": "なし", "warnings": [],
           "has_special_warning": False, "max_level": None, "report_datetime": ""}
@@ -37,6 +38,7 @@ async def async_setup_entry(
     entities += [JmaAmedasSensor(entry, d) for d in AMEDAS_SENSORS]
     entities += [JmaNowcastSensor(entry, d) for d in NOWCAST_SENSORS]
     entities += [JmaKikikuruSensor(entry, k) for k in KIKIKURU_SENSORS]
+    entities += [JmaTextSensor(entry, k) for k in TEXT_SENSORS]
     async_add_entities(entities)
 
 

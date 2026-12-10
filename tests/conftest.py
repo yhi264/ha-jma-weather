@@ -291,3 +291,41 @@ def setup_kikikuru_entry(hass, setup_nowcast_entry):
     yield _setup
     for p in patches:
         p.stop()
+
+
+@pytest.fixture
+def setup_text_entry(hass, setup_nowcast_entry):
+    """大分市（4420100、一次細分 440010）を、文章の気象情報の偽の気象庁で立ち上げる。
+
+    返す tfake の rows を書き換え、tnow["now"] を進めてから entry.runtime_data.text.async_refresh() を呼ぶ。
+    """
+    from unittest.mock import patch
+
+    from text_fake import NOW, TextFake
+
+    tfake = TextFake()
+    tnow = {"now": NOW}
+    m = "custom_components.jma_weather.coordinator."
+
+    async def t_json(self, url):
+        return await tfake.json(url)
+
+    async def t_text(self, url):
+        return await tfake.text(url)
+
+    patches = [
+        patch(m + "JmaTextCoordinator._fetch_json", t_json),
+        patch(m + "JmaTextCoordinator._fetch_text", t_text),
+        patch(m + "JmaTextCoordinator._now", lambda self: tnow["now"]),
+        patch(m + "TEXT_INDEX_TTL", 0.0),
+    ]
+
+    async def _setup(options=None):
+        for p in patches:
+            p.start()
+        entry, _ = await setup_nowcast_entry(options)
+        return entry, tfake, tnow
+
+    yield _setup
+    for p in patches:
+        p.stop()

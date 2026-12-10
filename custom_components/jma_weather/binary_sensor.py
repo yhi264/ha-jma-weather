@@ -14,6 +14,7 @@ from .const import CONF_CLASS20, DOMAIN, LEVEL_SPECIAL, PHENOMENA, kind_of, phen
 from .device import jma_device_info
 from .kikikuru_entities import JmaKikikuruAlertBinarySensor
 from .nowcast_entities import JmaNowcastRainBinarySensor
+from .text_entities import JmaSenjoBinarySensor
 
 _LEVEL_RANK = {"特別警報": 3, "警報": 2, "注意報": 1}
 
@@ -34,6 +35,7 @@ async def async_setup_entry(
     entities.append(JmaRainBinarySensor(entry))
     entities.append(JmaNowcastRainBinarySensor(entry))
     entities.append(JmaKikikuruAlertBinarySensor(entry))
+    entities.append(JmaSenjoBinarySensor(entry))
     async_add_entities(entities)
 
 
