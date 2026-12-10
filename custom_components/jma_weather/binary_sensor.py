@@ -12,6 +12,7 @@ from . import JmaConfigEntry
 from .amedas_entities import JmaRainBinarySensor
 from .const import CONF_CLASS20, DOMAIN, PHENOMENA, code_info
 from .device import jma_device_info
+from .nowcast_entities import JmaNowcastRainBinarySensor
 
 _LEVEL_RANK = {"特別警報": 3, "警報": 2, "注意報": 1}
 
@@ -30,6 +31,7 @@ async def async_setup_entry(
     entities: list = [JmaPhenomenonBinarySensor(entry, p) for p in PHENOMENA]
     entities += [JmaBosaiBinarySensor(entry, *cfg) for cfg in _BOSAI_SENSORS]
     entities.append(JmaRainBinarySensor(entry))
+    entities.append(JmaNowcastRainBinarySensor(entry))
     async_add_entities(entities)
 
 

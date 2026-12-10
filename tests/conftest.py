@@ -184,3 +184,66 @@ def setup_amedas_entry(hass):
     yield _setup
     for p in started:
         p.stop()
+
+
+@pytest.fixture
+def setup_nowcast_entry(hass):
+    """大分市（4420100）の地点を、ナウキャストの偽の気象庁で立ち上げる（座標は大分市役所付近）。
+
+    返す fake の rain・thunder・nd などを書き換え、fake.step() の後に
+    entry.runtime_data.nowcast.async_refresh() を呼ぶと、次の basetime として読まれる。
+    """
+    import datetime as dt
+    from unittest.mock import patch
+
+    from homeassistant.helpers.update_coordinator import UpdateFailed
+    from nowcast_fake import OITA, Fake
+    from pytest_homeassistant_custom_component.common import MockConfigEntry
+
+    from custom_components.jma_weather.const import (
+        CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_OFFICE, DOMAIN,
+    )
+
+    fake = Fake(OITA)
+    jst = dt.timezone(dt.timedelta(hours=9))
+    m = "custom_components.jma_weather.coordinator."
+    warn = {"4420100": {"warnings": [], "count": 0, "summary": "なし", "has_special_warning": False,
+                        "max_level": None, "report_datetime": "", "area_found": True}}
+
+    async def nc_json(self, url):
+        return await fake.json(url)
+
+    async def nc_tile(self, url):
+        return await fake.tile(url)
+
+    started = []
+
+    async def _setup(options=None):
+        opts = {"nowcast_custom_location": True,
+                "nowcast_location": {"latitude": OITA[0], "longitude": OITA[1]}}
+        opts.update(options or {})
+        entry = MockConfigEntry(
+            domain=DOMAIN, title="JMA 大分市", unique_id="4420100",
+            data={CONF_OFFICE: "440000", CONF_CLASS20: "4420100",
+                  CONF_CLASS10: "440010", CONF_AREA_NAME: "大分市"},
+            options=opts,
+        )
+        entry.add_to_hass(hass)
+        patches = [
+            patch(m + "JmaWarningCoordinator._async_update_data", return_value=warn),
+            patch(m + "JmaBosaiFeedCoordinator._async_update_data", side_effect=UpdateFailed("x")),
+            patch(m + "JmaNowcastCoordinator._fetch_json", nc_json),
+            patch(m + "JmaNowcastCoordinator._fetch_tile", nc_tile),
+            patch(m + "JmaNowcastCoordinator._now",
+                  lambda self: fake.base.astimezone(jst) + dt.timedelta(minutes=2)),
+        ]
+        for p in patches:
+            p.start()
+        started.extend(patches)
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+        return entry, fake
+
+    yield _setup
+    for p in started:
+        p.stop()

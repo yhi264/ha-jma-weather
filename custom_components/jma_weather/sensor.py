@@ -22,6 +22,7 @@ from .amedas_entities import AMEDAS_SENSORS, JmaAmedasSensor
 from .const import CONF_AREA_NAME, CONF_CLASS20, DOMAIN
 from .device import jma_device_info
 from .forecast_parse import day_for, pop_now
+from .nowcast_entities import NOWCAST_SENSORS, JmaNowcastSensor
 
 _EMPTY = {"count": 0, "summary": "なし", "warnings": [],
           "has_special_warning": False, "max_level": None, "report_datetime": ""}
@@ -33,6 +34,7 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [JmaWarningCountSensor(entry)]
     entities += [JmaForecastSensor(entry, d) for d in FORECAST_SENSORS]
     entities += [JmaAmedasSensor(entry, d) for d in AMEDAS_SENSORS]
+    entities += [JmaNowcastSensor(entry, d) for d in NOWCAST_SENSORS]
     async_add_entities(entities)
 
 
