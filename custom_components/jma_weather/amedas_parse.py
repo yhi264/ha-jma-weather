@@ -70,6 +70,13 @@ def default_station(forecast_area: dict, office: str, class10: str) -> str:
     return item["amedas"][0]
 
 
+def resolve_station(table: dict, forecast_area: dict, office: str, class10: str, station: str) -> str:
+    """オプションの観測所。"auto" か表に無い番号なら予報の気温の観測所。"""
+    if station == "auto" or station not in table:
+        return default_station(forecast_area, office, class10)
+    return station
+
+
 def station_label(info: dict) -> str:
     """一覧の表示（例「朝倉 — 気温・雨・風・日照・湿度」）。"""
     names = [ELEMENT_NAMES[e] for e in ELEMENTS if has_element(info, e)]
