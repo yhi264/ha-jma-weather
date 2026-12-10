@@ -29,4 +29,4 @@ def test_all_phenomena_enabled_by_default():
 def test_special_phenomenon_aggregates_special_codes():
     special = next(p for p in PHENOMENA if p["group"] == "tokubetsu")
     # 特別警報の現象は全特別警報コードを集約
-    assert set(special["codes"]) == {"32", "33", "35", "36", "37", "38"}
+    assert set(special["codes"]) == {"32", "33", "35", "36", "37", "38", "39"}

@@ -6,7 +6,7 @@ from typing import Any
 
 from defusedxml import ElementTree as ET  # XXE/billion-laughs 対策。HA core 非同梱のため依存に明示済
 
-from .const import BOSAI_PRODUCTS, PRODUCT_SOKUHO
+from .const import BOSAI_PRODUCTS, PRODUCT_SOKUHO, PRODUCT_TATSUMAKI, PRODUCT_TATSUMAKI_WITNESS
 
 _KIROKU = "記録的短時間大雨"
 
@@ -44,10 +44,13 @@ def relevant_entries(
     """対象 office かつ対象種別の entry を、種別ごとに updated 最新1件だけ返す。
 
     府県気象防災速報（線状降水帯などが続けて出る）は、記録的短時間大雨の entry があればその最新を選ぶ。
+    竜巻注意情報（目撃情報付き）VPHW51 は VPHW50 と同じ種別として扱い、返す entry の product は VPHW50 にする。
     """
     latest: dict[str, dict[str, Any]] = {}
     kiroku: dict[str, Any] | None = None
     for e in entries:
+        if e["product"] == PRODUCT_TATSUMAKI_WITNESS:
+            e = {**e, "product": PRODUCT_TATSUMAKI}
         if e["office"] != office_code or e["product"] not in BOSAI_PRODUCTS:
             continue
         cur = latest.get(e["product"])
