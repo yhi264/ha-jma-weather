@@ -30,6 +30,8 @@ async def test_states_from_index(hass):
     assert c.data["pref"]["title"] == "大分県気象解説情報（大雨・落雷・突風）"  # from the body
     assert c.data["pref"]["tags"] == ["大雨", "落雷", "突風"]
     assert c.data["region"]["row"]["jsonName"] == "20261205203047_0_VPCJ51_010900"
+    assert c.data["region"]["headline"]  # body fetched under the editorial office's code
+    assert any(u.endswith("20261205203047_0_VPCJ51_400000.xml") for u in fake.calls)
     assert c.data["senjo"]["active"] is False
 
 

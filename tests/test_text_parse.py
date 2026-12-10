@@ -106,3 +106,17 @@ def test_senjo_expired():
     assert senjo_active([row], "440010", dt.datetime(2026, 12, 6, 9, 59, tzinfo=jst))["until"] == \
         dt.datetime(2026, 12, 6, 10, 0, tzinfo=jst)
     assert senjo_active([row], "440010", dt.datetime(2026, 12, 6, 10, 1, tzinfo=jst)) is None
+
+
+def test_body_names_region_uses_editorial_office():
+    from custom_components.jma_weather.text_parse import body_names
+    area = {"offices": {"400000": {"officeName": "福岡管区気象台"},
+                        "440000": {"officeName": "大分地方気象台"}}}
+    region = {"kind": "region", "jsonName": "20261205203047_0_VPCJ51_010900",
+              "editorialOffice": "福岡管区気象台"}
+    assert body_names(region, area) == ["20261205203047_0_VPCJ51_400000",
+                                        "20261205203047_0_VPCJ51_010900"]
+    pref = {"kind": "pref", "jsonName": "20261205072428_0_VPFJ51_440000", "editorialOffice": "大分地方気象台"}
+    assert body_names(pref, area) == ["20261205072428_0_VPFJ51_440000"]
+    unknown = {**region, "editorialOffice": "どこか"}
+    assert body_names(unknown, area) == ["20261205203047_0_VPCJ51_010900"]

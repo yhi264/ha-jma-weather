@@ -82,7 +82,7 @@ from .nowcast_parse import (
 from .warning_r06 import parse_warnings_r06
 from .area import AREA_URL
 from .tables import async_get_fresh, async_get_table, async_get_tile
-from .text_parse import center_of, latest_report, parse_text_xml, row_tags, select_rows, senjo_active
+from .text_parse import body_names, center_of, latest_report, parse_text_xml, row_tags, select_rows, senjo_active
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1004,8 +1004,8 @@ class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return data
 
     async def _update(self) -> dict[str, Any]:
+        area = await async_get_table(self.hass, AREA_URL, self._fetch_json)
         if not self._center_known:
-            area = await async_get_table(self.hass, AREA_URL, self._fetch_json)
             self._center = center_of(area, self._office_code)
             self._center_known = True
         index = await async_get_fresh(self.hass, TEXT_INDEX_URL, self._fetch_json, self._index_ttl)
@@ -1016,10 +1016,14 @@ class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name = row.get("jsonName")
             if not name or name in self._seen:
                 continue
-            try:
-                body = parse_text_xml(await self._fetch_text(TEXT_BODY_URL.format(name=name)))
-            except Exception as err:  # noqa: BLE001
-                _LOGGER.debug("text info body %s failed: %s", row.get("header"), err)
+            body = None
+            for cand in body_names(row, area):
+                try:
+                    body = parse_text_xml(await self._fetch_text(TEXT_BODY_URL.format(name=cand)))
+                    break
+                except Exception as err:  # noqa: BLE001
+                    _LOGGER.debug("text info body %s failed: %s", row.get("header"), type(err).__name__)
+            if body is None:
                 continue  # retried next time
             self._bodies[name] = body
             self._seen.add(name)

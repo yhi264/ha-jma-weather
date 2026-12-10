@@ -40,6 +40,22 @@ def select_rows(rows: list, office: str, center: str | None) -> list[dict]:
     return out
 
 
+def body_names(row: dict, area_json: dict) -> list[str]:
+    """本文の XML のファイル名の候補。地方の報は、発表した気象台の県のコードで置かれている。"""
+    name = row.get("jsonName") or ""
+    if not name:
+        return []
+    names: list[str] = []
+    if row.get("kind") == "region":
+        office = row.get("editorialOffice")
+        for code, o in (area_json or {}).get("offices", {}).items():
+            if office and o.get("officeName") == office:
+                names.append(name.rsplit("_", 1)[0] + "_" + code)
+                break
+    names.append(name)
+    return names
+
+
 def row_tags(row: dict) -> list[str]:
     tags: list[str] = []
     for t in row.get("infoTag") or []:
