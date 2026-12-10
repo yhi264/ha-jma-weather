@@ -1,0 +1,136 @@
+"""火山の電文と一覧の解析（12/10 の実物の一覧と、気象庁の見本）。"""
+import datetime as dt
+import json
+import pathlib
+
+from custom_components.jma_weather.volcano_parse import (
+    ash_heavy,
+    levels_for,
+    parse_ash,
+    parse_vfvo50,
+    parse_vfvo56,
+    parse_vfvo70,
+    volcano_points,
+)
+
+FIX = pathlib.Path(__file__).parent / "fixtures"
+JST = dt.timezone(dt.timedelta(hours=9))
+WARN = json.loads((FIX / "volcano_warning.json").read_text(encoding="utf-8"))
+POINTS = volcano_points(json.loads((FIX / "volcano_list_min.json").read_text(encoding="utf-8")))
+TAKETA = (32.974, 131.398)      # 竹田市役所（阿蘇山から約 30 km、阿蘇山の対象市町村ではない）
+FUKUOKA = (33.606, 130.418)     # 福岡県庁（阿蘇山から約 100 km）
+MIYAZAKI = (31.911, 131.424)
+
+
+def _read(name):
+    return (FIX / name).read_text(encoding="utf-8")
+
+
+def test_volcano_points():
+    assert POINTS["503"] == ("阿蘇山", (32.884, 131.104))
+
+
+def test_levels_target_and_nearby():
+    r = levels_for(WARN, "4321400", MIYAZAKI, POINTS)  # 阿蘇市（対象）
+    assert r["level"] == 2
+    aso = [v for v in r["volcanoes"] if v["code"] == "503"][0]
+    assert aso["relation"] == "target"
+    assert aso["name"] == "阿蘇山"
+    r = levels_for(WARN, "4420800", TAKETA, POINTS)  # 竹田市（対象ではないが近い）
+    assert r["level"] == 2
+    aso = [v for v in r["volcanoes"] if v["code"] == "503"][0]
+    assert aso["relation"] == "nearby"
+    assert 25 < aso["distance_km"] < 35
+    r = levels_for(WARN, "4013000", FUKUOKA, POINTS)
+    assert r["level"] == 0
+    assert r["volcanoes"] == []
+
+
+def test_levels_nearby_and_keywords():
+    r = levels_for(WARN, "1342100", (27.09, 142.19), POINTS)  # 小笠原村
+    assert r["level"] == 0
+    codes = {v["code"]: v for v in r["volcanoes"]}
+    assert codes["329"]["level"] is None
+    assert codes["329"]["keyword"] == "火口周辺危険"
+    assert "326" in codes
+    assert "331" not in codes  # 周辺海域は入れない
+
+
+def test_levels_without_location():
+    r = levels_for(WARN, "4420800", None, POINTS)
+    assert r["level"] == 0
+    r = levels_for(WARN, "4620100", None, POINTS)
+    assert r["level"] == 3
+
+
+def test_parse_vfvo50():
+    v = parse_vfvo50(_read("vfvo50.xml"))
+    assert v["volcano"] == "箱根山"
+    assert v["volcano_code"] == "315"
+    assert v["level"] == 5
+    assert v["last_level"] == 1
+    assert v["condition"] == "引上げ"
+    assert v["cities"] == {"1438200"}
+    assert v["info_type"] == "発表"
+    assert v["report_datetime"] == "2020-05-22T13:26:00+09:00"
+
+
+def test_parse_vfvo56_and_cancel():
+    v = parse_vfvo56(_read("vfvo56.xml"))
+    assert v["volcano"] == "御嶽山"
+    assert v["volcano_code"] == "312"
+    assert v["cities"] == {"2042900", "2043200", "2120300", "2122000"}
+    assert v["info_type"] == "発表"
+    c = parse_vfvo56(_read("vfvo56_cancel.xml"))
+    assert c["info_type"] == "取消"
+    assert c["cities"] == set()
+    assert c["event_id"] == v["event_id"]  # 取消は同じ EventID
+
+
+def test_ash_threshold_old_and_new():
+    assert ash_heavy("71") is False
+    assert ash_heavy("72") is True
+    assert ash_heavy("73") is True
+    assert ash_heavy("75") is False
+    assert ash_heavy("70") is False
+    assert ash_heavy("31") is False
+    assert ash_heavy("32") is True
+    assert ash_heavy("37") is True
+    assert ash_heavy("40") is False
+
+
+def test_parse_ash_old():
+    a = parse_ash(_read("vfvo54_old.xml"))
+    assert a["volcano"] == "桜島"
+    assert a["volcano_code"] == "506"
+    assert a["kind"] == "速報"
+    c = a["by_city"]["4620100"]
+    assert c["code"] == "72"  # 噴石の 75 は量に数えない
+    assert c["name"] == "やや多量の降灰"
+    assert c["until"] == dt.datetime(2021, 5, 14, 13, 31, tzinfo=JST)
+    t = parse_ash(_read("vfvo53_old.xml"))
+    assert t["kind"] == "定時"
+    assert t["by_city"]["4620100"]["code"] == "70"
+    assert len(t["by_city"]) == 28
+
+
+def test_parse_ash_new():
+    a = parse_ash(_read("vfvo55_new.xml"))
+    assert a["kind"] == "詳細"
+    assert len(a["by_city"]) == 18
+    assert a["by_city"]["4520500"]["code"] == "37"
+    assert a["by_city"]["4520900"]["code"] == "31"
+    assert ash_heavy(a["by_city"]["4520900"]["code"]) is False
+    s = parse_ash(_read("vfvo54_new.xml"))
+    assert s["kind"] == "速報"
+
+
+def test_parse_vfvo70_and_release():
+    v = parse_vfvo70(_read("vfvo70.xml"))
+    assert v["by_city"]["4620100"]["active"] is True
+    assert v["by_city"]["4620100"]["code"] == "03"
+    assert v["by_city"]["4621400"]["active"] is True  # 継続
+    assert v["by_city"]["4649200"]["active"] is False  # 00 解除
+    r = parse_vfvo70(_read("vfvo70_release.xml"))
+    assert r["by_city"]["4620100"]["active"] is False
+    assert r["report_datetime"] == "2026-09-18T11:00:00+09:00"

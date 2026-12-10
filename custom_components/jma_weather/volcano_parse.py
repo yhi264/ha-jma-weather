@@ -1,0 +1,232 @@
+"""噴火警報・予報の一覧（warning.json）と火山の電文（VFVO50・53〜56・70）の解析（HA 非依存の純ロジック）。"""
+from __future__ import annotations
+
+import datetime as dt
+from typing import Any
+
+from defusedxml import ElementTree as ET  # XXE/DoS 対策。HA core 非同梱のため依存に明示済
+
+from .amedas_parse import distance_km
+
+LatLon = tuple[float, float]
+
+# 降灰の量のコード（旧: コード表 81、新: コード表 83）。噴石（75・40）は量に数えない
+_ASH_CODES = {"70", "71", "72", "73", "30", "31", "32", "33", "34", "35", "36", "37"}
+_ASH_HEAVY = {"72", "73", "32", "33", "34", "35", "36", "37"}
+_VOLCANO_ACTIVE = {"01", "02", "03"}
+
+
+def _local(tag: str) -> str:
+    return tag.rsplit("}", 1)[-1]
+
+
+def _child(el, name: str):
+    return next((c for c in el if _local(c.tag) == name), None) if el is not None else None
+
+
+def _ctext(el, name: str) -> str:
+    c = _child(el, name)
+    return (c.text or "").strip() if c is not None and c.text else ""
+
+
+def _first(el, name: str):
+    for e in el.iter():
+        if _local(e.tag) == name:
+            return e
+    return None
+
+
+def _ftext(el, name: str) -> str:
+    e = _first(el, name) if el is not None else None
+    return (e.text or "").strip() if e is not None and e.text else ""
+
+
+def _parse_dt(s: str) -> dt.datetime | None:
+    try:
+        return dt.datetime.fromisoformat(s) if s else None
+    except ValueError:
+        return None
+
+
+def volcano_points(volcano_list: list) -> dict[str, tuple[str, LatLon]]:
+    """volcano_list.json を code → (名前, (緯度, 経度)) に。"""
+    out: dict[str, tuple[str, LatLon]] = {}
+    for v in volcano_list or []:
+        try:
+            out[str(v["code"])] = (v.get("name_jp") or "", (float(v["latlon"][0]), float(v["latlon"][1])))
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+    return out
+
+
+def _level_of(code: str) -> int | None:
+    return int(code) - 10 if code in ("11", "12", "13", "14", "15") else None
+
+
+def levels_for(
+    warning_json: list, city: str, point: LatLon | None, points: dict, near_km: float = 60
+) -> dict[str, Any]:
+    """市町村が対象の火山と、地点から near_km 以内の火山の、噴火警戒レベルの最大と一覧。"""
+    volcanoes: list[dict[str, Any]] = []
+    latest = ""
+    for e in warning_json or []:
+        infos = {i.get("type", ""): i.get("items") or [] for i in e.get("volcanoInfos") or []}
+        target = next(iter(infos.get("噴火警報・予報（対象火山）", [])), None)
+        if target is None:
+            continue
+        code = target.get("code", "")
+        if code.startswith("3"):  # 海上・周辺海域
+            continue
+        cities_items = infos.get("噴火警報・予報（対象市町村等）", [])
+        if any(i.get("code") == "03" for i in cities_items):  # 噴火警報（周辺海域）
+            continue
+        cities = {a.get("code") for i in cities_items for a in i.get("areas") or []}
+        area = next(iter(target.get("areas") or []), {})
+        vcode = area.get("code") or e.get("eventId") or ""
+        name = area.get("name") or (points.get(vcode, ("", None))[0])
+        dist = None
+        if point is not None and vcode in points:
+            dist = round(distance_km(point, points[vcode][1]), 1)
+        if city in cities:
+            relation = "target"
+        elif dist is not None and dist <= near_km:
+            relation = "nearby"
+        else:
+            continue
+        level = _level_of(code)
+        action = next(iter(infos.get("噴火警報・予報（対象市町村の防災対応等）", [])), {}).get("name", "")
+        volcanoes.append({
+            "name": name, "code": vcode, "level": level,
+            "keyword": None if level is not None else target.get("name", ""),
+            "action": action, "relation": relation, "distance_km": dist,
+        })
+        latest = max(latest, e.get("reportDatetime") or "")
+    levels = [v["level"] for v in volcanoes if v["level"] is not None]
+    return {"level": max(levels, default=0), "volcanoes": volcanoes, "report_datetime": latest}
+
+
+def _head(root) -> dict[str, str]:
+    head = _first(root, "Head")
+    return {
+        "event_id": _ftext(head, "EventID"),
+        "info_type": _ftext(head, "InfoType"),
+        "report_datetime": _ftext(head, "ReportDateTime"),
+        "headline": _ftext(_first(head, "Headline"), "Text") if head is not None else "",
+        "title": _ftext(head, "Title"),
+    }
+
+
+def _body_infos(root, type_: str) -> list:
+    body = _first(root, "Body")
+    if body is None:
+        return []
+    return [e for e in body.iter() if _local(e.tag) == "VolcanoInfo" and e.get("type") == type_]
+
+
+def _area_codes(el) -> set[str]:
+    out = set()
+    for a in el.iter():
+        if _local(a.tag) == "Area":
+            c = _ctext(a, "Code")
+            if c:
+                out.add(c)
+    return out
+
+
+def _volcano(root, prefix: str) -> tuple[str, str]:
+    for info in _body_infos(root, f"{prefix}（対象火山）"):
+        for a in info.iter():
+            if _local(a.tag) == "Area":
+                return _ctext(a, "Name"), _ctext(a, "Code")
+    return "", ""
+
+
+def parse_vfvo50(xml_text: str) -> dict[str, Any]:
+    """噴火警報・予報。"""
+    root = ET.fromstring(xml_text)
+    out: dict[str, Any] = {**_head(root), "volcano": "", "volcano_code": "", "level": None,
+                           "last_level": None, "condition": "", "cities": set()}
+    out["volcano"], out["volcano_code"] = _volcano(root, "噴火警報・予報")
+    for info in _body_infos(root, "噴火警報・予報（対象火山）"):
+        item = _child(info, "Item")
+        kind, last = _child(item, "Kind"), _child(item, "LastKind")
+        out["level"] = _level_of(_ctext(kind, "Code"))
+        out["last_level"] = _level_of(_ctext(last, "Code"))
+        out["condition"] = _ctext(kind, "Condition")
+        break
+    for info in _body_infos(root, "噴火警報・予報（対象市町村等）"):
+        out["cities"] |= {c for c in _area_codes(info) if len(c) == 7}
+    return out
+
+
+def parse_vfvo56(xml_text: str) -> dict[str, Any]:
+    """噴火速報。取消の報は市町村なし。"""
+    root = ET.fromstring(xml_text)
+    out: dict[str, Any] = {**_head(root), "volcano": "", "volcano_code": "", "cities": set()}
+    for info in _body_infos(root, "噴火速報"):
+        for a in info.iter():
+            if _local(a.tag) == "Area":
+                out["volcano"], out["volcano_code"] = _ctext(a, "Name"), _ctext(a, "Code")
+                break
+    for info in _body_infos(root, "噴火速報（対象市町村等）"):
+        out["cities"] |= {c for c in _area_codes(info) if len(c) == 7}
+    if not out["volcano"]:
+        title = out.get("title", "")
+        parts = title.replace("　", " ").split()
+        if len(parts) >= 2 and parts[0] == "火山名":
+            out["volcano"] = parts[1]
+    return out
+
+
+def ash_heavy(code: str) -> bool:
+    """降灰の量が「やや多量」以上（新しい形式では 0.1mm 以上）か。"""
+    return code in _ASH_HEAVY
+
+
+def parse_ash(xml_text: str) -> dict[str, Any]:
+    """降灰予報・火山灰予報（定時・速報・詳細、新旧）。市町村ごとの最大の量と、その降灰が続く最後の時刻。"""
+    root = ET.fromstring(xml_text)
+    head = _head(root)
+    prefix = "火山灰予報" if _body_infos(root, "火山灰予報（対象火山）") else "降灰予報"
+    volcano, vcode = _volcano(root, prefix)
+    kind = ""
+    for info in _body_infos(root, f"{prefix}（対象火山）"):
+        name = _ftext(_first(info, "Kind"), "Name")
+        if "（" in name:
+            kind = name.rsplit("（", 1)[1].rstrip("）")
+    by_city: dict[str, dict[str, Any]] = {}
+    body = _first(root, "Body")
+    for ash in (body.iter() if body is not None else []):
+        if _local(ash.tag) != "AshInfo":
+            continue
+        end = _parse_dt(_ctext(ash, "EndTime"))
+        for item in ash:
+            if _local(item.tag) != "Item":
+                continue
+            k = _child(item, "Kind")
+            code, name = _ctext(k, "Code"), _ctext(k, "Name")
+            if code not in _ASH_CODES:
+                continue
+            for city in _area_codes(item):
+                cur = by_city.setdefault(city, {"code": code, "name": name, "until": end})
+                if int(code) > int(cur["code"]):
+                    cur["code"], cur["name"] = code, name
+                if end is not None and (cur["until"] is None or end > cur["until"]):
+                    cur["until"] = end
+    return {**head, "volcano": volcano, "volcano_code": vcode, "kind": kind, "by_city": by_city}
+
+
+def parse_vfvo70(xml_text: str) -> dict[str, Any]:
+    """火山灰警報・注意報。コード 01〜03 で active、00 か Condition 解除で解除。"""
+    root = ET.fromstring(xml_text)
+    by_city: dict[str, dict[str, Any]] = {}
+    for info in _body_infos(root, "火山灰警報・注意報（対象市町村等）"):
+        for item in info:
+            if _local(item.tag) != "Item":
+                continue
+            k = _child(item, "Kind")
+            code, name, cond = _ctext(k, "Code"), _ctext(k, "Name"), _ctext(k, "Condition")
+            active = code in _VOLCANO_ACTIVE and cond != "解除"
+            for city in _area_codes(item):
+                by_city[city] = {"code": code, "name": name, "active": active}
+    return {**_head(root), "volcano": "", "by_city": by_city}

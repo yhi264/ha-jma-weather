@@ -1,0 +1,114 @@
+[
+ {
+  "code": "312",
+  "latlon": [
+   "35.893",
+   "137.48"
+  ],
+  "name_jp": "御嶽山",
+  "name_en": "Ontakesan",
+  "levelOperation": true
+ },
+ {
+  "code": "315",
+  "latlon": [
+   "35.233",
+   "139.021"
+  ],
+  "name_jp": "箱根山",
+  "name_en": "Hakoneyama",
+  "levelOperation": true
+ },
+ {
+  "code": "326",
+  "latlon": [
+   "27.247",
+   "140.874"
+  ],
+  "name_jp": "西之島",
+  "name_en": "Nishinoshima"
+ },
+ {
+  "code": "329",
+  "latlon": [
+   "24.751",
+   "141.289"
+  ],
+  "name_jp": "硫黄島",
+  "name_en": "Ioto"
+ },
+ {
+  "code": "331",
+  "latlon": [
+   "24.285",
+   "141.481"
+  ],
+  "name_jp": "福徳岡ノ場",
+  "name_en": "Fukutoku-Oka-no-Ba"
+ },
+ {
+  "code": "502",
+  "latlon": [
+   "33.086",
+   "131.249"
+  ],
+  "name_jp": "九重山",
+  "name_en": "Kujusan",
+  "levelOperation": true
+ },
+ {
+  "code": "503",
+  "latlon": [
+   "32.884",
+   "131.104"
+  ],
+  "name_jp": "阿蘇山",
+  "name_en": "Asosan",
+  "levelOperation": true
+ },
+ {
+  "code": "506",
+  "latlon": [
+   "31.593",
+   "130.657"
+  ],
+  "pointShift": [
+   -7,
+   0
+  ],
+  "pointShift18": [
+   -20,
+   0
+  ],
+  "name_jp": "桜島",
+  "name_en": "Sakurajima",
+  "levelOperation": true
+ },
+ {
+  "code": "513",
+  "latlon": [
+   "33.287",
+   "131.43"
+  ],
+  "name_jp": "鶴見岳・伽藍岳",
+  "name_en": "Tsurumidake and Garandake",
+  "levelOperation": true
+ },
+ {
+  "code": "514",
+  "latlon": [
+   "33.282",
+   "131.39"
+  ],
+  "pointShift": [
+   -22,
+   0
+  ],
+  "pointShift18": [
+   -37,
+   0
+  ],
+  "name_jp": "由布岳",
+  "name_en": "Yufudake"
+ }
+]
