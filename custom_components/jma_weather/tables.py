@@ -1,7 +1,8 @@
-"""全地点で共有する表（地域の表・アメダスの観測所の表）。起動ごとに 1 回だけ引く。"""
+"""全地点で共有する表（地域の表・アメダスの観測所の表）とナウキャストのタイル。"""
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -24,4 +25,31 @@ async def async_get_table(
             return store[url]
         data = await fetch(url)
         store[url] = data
+        return data
+
+
+TILE_TTL = 600.0
+
+
+async def async_get_tile(
+    hass: HomeAssistant, url: str, fetch: Callable[[str], Awaitable[bytes | None]]
+) -> bytes | None:
+    """url のタイルを返す。10 分は手元に置き、地点をまたいで 1 回だけ引く。None（404）も置く。"""
+    store = hass.data.setdefault(DOMAIN, {}).setdefault("tiles", {})
+    locks = hass.data[DOMAIN].setdefault("tile_locks", {})
+    now = time.monotonic()
+    hit = store.get(url)
+    if hit is not None and now - hit[1] < TILE_TTL:
+        return hit[0]
+    lock = locks.setdefault(url, asyncio.Lock())
+    async with lock:
+        now = time.monotonic()
+        hit = store.get(url)
+        if hit is not None and now - hit[1] < TILE_TTL:
+            return hit[0]
+        data = await fetch(url)
+        for old in [u for u, (_, t) in store.items() if now - t >= TILE_TTL]:
+            store.pop(old, None)
+            locks.pop(old, None)
+        store[url] = (data, now)
         return data

@@ -3,7 +3,9 @@ import asyncio
 
 import pytest
 
-from custom_components.jma_weather.tables import async_get_table
+from unittest.mock import patch
+
+from custom_components.jma_weather.tables import async_get_table, async_get_tile
 
 
 async def test_cached_once(hass):
@@ -43,3 +45,46 @@ async def test_failure_not_cached(hass):
     with pytest.raises(OSError):
         await async_get_table(hass, "u", fetch)
     assert await async_get_table(hass, "u", fetch) == {"ok": True}
+
+
+def _counting(result=b"png", exc=None):
+    calls = []
+
+    async def fetch(url):
+        calls.append(url)
+        if exc is not None:
+            raise exc
+        return result
+
+    return fetch, calls
+
+
+async def test_tile_cached_once(hass):
+    fetch, calls = _counting()
+    assert await async_get_tile(hass, "t", fetch) == b"png"
+    assert await async_get_tile(hass, "t", fetch) == b"png"
+    assert calls == ["t"]
+
+
+async def test_tile_none_cached(hass):
+    fetch, calls = _counting(result=None)
+    assert await async_get_tile(hass, "t", fetch) is None
+    assert await async_get_tile(hass, "t", fetch) is None
+    assert calls == ["t"]
+
+
+async def test_tile_error_not_cached(hass):
+    fetch, calls = _counting(exc=RuntimeError("x"))
+    for _ in range(2):
+        with pytest.raises(RuntimeError):
+            await async_get_tile(hass, "t", fetch)
+    assert calls == ["t", "t"]
+
+
+async def test_tile_expires(hass):
+    fetch, calls = _counting()
+    with patch("custom_components.jma_weather.tables.time.monotonic", return_value=1000.0):
+        await async_get_tile(hass, "t", fetch)
+    with patch("custom_components.jma_weather.tables.time.monotonic", return_value=1000.0 + 11 * 60):
+        await async_get_tile(hass, "t", fetch)
+    assert calls == ["t", "t"]
