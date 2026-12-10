@@ -46,6 +46,7 @@ from .const import (
     DOMAIN,
     PRODUCT_DOSHA,
     PRODUCT_FUKEN,
+    PRODUCT_SOKUHO,
     PRODUCT_SHUYAKU,
     PRODUCT_TATSUMAKI,
     EVENT_FORECAST,
@@ -204,10 +205,14 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         else:
             tatsumaki = {**empty, "valid_until": ""}
 
-        if PRODUCT_FUKEN in bodies:
-            kirokuame = parse_kirokuame(bodies[PRODUCT_FUKEN], now)
-        else:
-            kirokuame = dict(empty)
+        # 記録的短時間大雨: 旧形式（府県気象情報）と新形式（府県気象防災速報）の新しい方
+        kirokuame = dict(empty)
+        for prod in (PRODUCT_FUKEN, PRODUCT_SOKUHO):
+            if prod not in bodies:
+                continue
+            k = parse_kirokuame(bodies[prod], now)
+            if k.get("report_datetime") and k["report_datetime"] > (kirokuame.get("report_datetime") or ""):
+                kirokuame = k
 
         data = {"doshakei": doshakei, "tatsumaki": tatsumaki, "kirokuame": kirokuame}
         for ev in diff_info(self._last, data):

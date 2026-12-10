@@ -52,3 +52,73 @@ async def test_bosai_coordinator_feed_error_raises(hass):
     with patch.object(coord, "_fetch_text", AsyncMock(side_effect=Exception("net"))):
         with pytest.raises(UpdateFailed):
             await coord._async_update_data()
+
+
+def _sokuho_kiroku(rdt="2026-06-07T12:25:00+09:00"):
+    return (_text("fuken_kiroku.xml")
+            .replace("<Title>府県気象情報</Title>", "<Title>府県気象防災速報</Title>")
+            .replace("福岡県記録的短時間大雨情報", "福岡県気象防災速報（記録的短時間大雨）")
+            .replace("2026-06-07T12:20:00+09:00", rdt))
+
+
+def _feed_with_sokuho():
+    entry = """  <entry>
+    <title>府県気象防災速報</title>
+    <id>https://www.data.jma.go.jp/developer/xml/data/20260607T0325_0_VPBS50_400000.xml</id>
+    <updated>2026-06-07T03:25:00Z</updated>
+    <author><name>福岡管区気象台</name></author>
+    <content type="text">福岡県気象防災速報</content>
+  </entry>
+"""
+    feed = _text("extra_min.xml")
+    i = feed.index("  <entry>")
+    return feed[:i] + entry + feed[i:]
+
+
+def _coord_with(hass, feed_ref, bodies):
+    coord = JmaBosaiFeedCoordinator(
+        hass, session=None, office_code="400000", class20_code="4020300",
+        scan_interval=300, area_name="久留米市",
+    )
+
+    async def fake_get_text(url: str) -> str:
+        if url.endswith("extra.xml"):
+            return feed_ref["feed"]
+        for prod, body in bodies.items():
+            if f"_{prod}_" in url:
+                return body
+        raise AssertionError(url)
+
+    coord._fetch_text = fake_get_text
+    coord._now = lambda: dt.datetime(2026, 6, 7, 12, 40, tzinfo=dt.timezone(dt.timedelta(hours=9)))
+    return coord
+
+
+async def test_kirokuame_from_sokuho(hass):
+    from pytest_homeassistant_custom_component.common import async_capture_events
+    events = async_capture_events(hass, "jma_weather_info")
+    bodies = {"VXWW50": _text("doshakei_active.xml"), "VPHW50": _text("tatsumaki_active.xml"),
+              "VPFJ50": _text("fuken_normal.xml"), "VPBS50": _sokuho_kiroku()}
+    ref = {"feed": _text("extra_min.xml")}
+    coord = _coord_with(hass, ref, bodies)
+    await coord.async_refresh()
+    assert coord.data["kirokuame"]["active"] is False
+    ref["feed"] = _feed_with_sokuho()
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert coord.data["kirokuame"]["active"] is True
+    assert coord.data["kirokuame"]["report_datetime"] == "2026-06-07T12:25:00+09:00"
+    kiro = [e for e in events if e.data["kind"] == "kirokuame"]
+    assert len(kiro) == 1
+
+
+async def test_kirokuame_newer_wins(hass):
+    bodies = {"VXWW50": _text("doshakei_active.xml"), "VPHW50": _text("tatsumaki_active.xml"),
+              "VPFJ50": _text("fuken_kiroku.xml"), "VPBS50": _sokuho_kiroku("2026-06-07T12:30:00+09:00")}
+    coord = _coord_with(hass, {"feed": _feed_with_sokuho()}, bodies)
+    await coord.async_refresh()
+    assert coord.data["kirokuame"]["report_datetime"] == "2026-06-07T12:30:00+09:00"
+    bodies["VPBS50"] = _sokuho_kiroku("2026-06-07T12:10:00+09:00")
+    coord2 = _coord_with(hass, {"feed": _feed_with_sokuho()}, bodies)
+    await coord2.async_refresh()
+    assert coord2.data["kirokuame"]["report_datetime"] == "2026-06-07T12:20:00+09:00"

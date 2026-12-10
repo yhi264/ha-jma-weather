@@ -25,4 +25,4 @@ def test_valid_seconds():
 
 
 def test_bosai_products_set():
-    assert set(BOSAI_PRODUCTS) == {"VXWW50", "VPHW50", "VPFJ50"}
+    assert set(BOSAI_PRODUCTS) == {"VXWW50", "VPHW50", "VPFJ50", "VPBS50"}
