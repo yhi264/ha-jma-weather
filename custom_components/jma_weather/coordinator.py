@@ -12,7 +12,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 
 from .amedas_parse import (
     ELEMENT_KEYS, ELEMENTS, HOURLY_KEYS, block_name, fill_candidates, parse_point, rain_step,
-    resolve_station,
+    resolve_station, station_latlon,
 )
 from .bosai_feed import parse_feed, relevant_entries
 from .bosai_parse import parse_doshakei, parse_kirokuame, parse_tatsumaki
@@ -23,7 +23,14 @@ from .const import (
     AMEDAS_SCAN_INTERVAL,
     AMEDAS_TABLE_URL,
     EVENT_AMEDAS,
+    EVENT_NOWCAST,
     BOSAI_FEED_URL,
+    HEAVY_RAIN_MM_H,
+    NOWCAST_GATE_MINUTES,
+    NOWCAST_MAX_AGE_MINUTES,
+    NOWCAST_SCAN_INTERVAL,
+    NOWCAST_TILE_URL,
+    NOWCAST_TIMES_URL,
     DOMAIN,
     PRODUCT_DOSHA,
     PRODUCT_FUKEN,
@@ -43,8 +50,12 @@ from .const import (
 from .events import diff_info, diff_warnings, is_older, merge_info_last
 from .forecast_events import diff_days
 from .forecast_parse import parse_forecast, parse_overview, resolve_areas
+from .nowcast_parse import (
+    RAIN_COLORS, THUNDER_COLORS, TORNADO_COLORS, EventGate, classify, n3_times, parse_time,
+    rain_times, summarize, tile_pixel,
+)
 from .warning_r06 import parse_warnings_r06
-from .tables import async_get_table
+from .tables import async_get_table, async_get_tile
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -472,3 +483,213 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._raining = state
         self._rain_obs = obs
         self._rain_src = src["station_code"]
+
+
+_RAIN_RANGE = {v: r for _, (v, r) in RAIN_COLORS}
+_RAIN_RANGE[0.0] = "0"
+# element -> (zoom, colour table, nd layer)
+_NC_LAYERS = {
+    "hrpns": (10, RAIN_COLORS, "hrpns_nd"),
+    "thns": (8, THUNDER_COLORS, "thns_nd"),
+    "trns": (8, TORNADO_COLORS, "trns_nd"),
+}
+
+
+def _read_pixel(png: bytes, px: int, py: int) -> tuple[int, int, int, int]:
+    """PNG の 1 画素を RGBA で読む（executor で呼ぶ）。"""
+    import io
+
+    from PIL import Image
+
+    with Image.open(io.BytesIO(png)) as im:
+        return im.convert("RGBA").getpixel((px, py))
+
+
+class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """地点ごとのナウキャスト（雨・雷・竜巻）。新しい予測で jma_weather_nowcast を流す。"""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        session,
+        office_code: str,
+        class10_code: str,
+        class20_code: str,
+        area_name: str = "",
+        station: str = AMEDAS_AUTO,
+        location: tuple[float, float] | None = None,
+        threshold: float = 1.0,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"{DOMAIN}_nowcast_{class20_code}",
+            update_interval=timedelta(seconds=NOWCAST_SCAN_INTERVAL),
+        )
+        self._session = session
+        self._office_code = office_code
+        self._class10_code = class10_code
+        self._class20_code = class20_code
+        self._area_name = area_name
+        self._station_opt = station or AMEDAS_AUTO
+        self._location = location
+        self._threshold = threshold
+        self._source: str | None = None
+        self._prev: dict[str, dict | None] = {"rain": None, "thunder": None, "tornado": None}
+        self._prev_base: dict[str, str | None] = {"rain": None, "thunder": None, "tornado": None}
+        self._gates = {k: EventGate(NOWCAST_GATE_MINUTES) for k in (
+            "rain_approaching", "heavy_rain_approaching", "thunder_approaching", "tornado_approaching")}
+        self._first = True
+        self._failed = False
+        self._warned_colors: set[tuple] = set()
+
+    def _now(self) -> dt.datetime:
+        return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
+
+    async def _fetch_json(self, url: str) -> Any:
+        async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+            resp.raise_for_status()
+            return await resp.json(content_type=None)
+
+    async def _fetch_tile(self, url: str) -> bytes | None:
+        async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+            if resp.status == 404:
+                return None
+            resp.raise_for_status()
+            return await resp.read()
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        try:
+            data = await self._update()
+        except Exception as err:  # noqa: BLE001
+            self._failed = True
+            raise UpdateFailed(f"JMA nowcast fetch failed: {err}") from err
+        self._failed = False
+        self._first = False
+        return data
+
+    async def _resolve_location(self) -> None:
+        if self._location is not None:
+            self._source = "option"
+            return
+        table = await async_get_table(self.hass, AMEDAS_TABLE_URL, self._fetch_json)
+        fa = await async_get_table(self.hass, FORECAST_AREA_URL, self._fetch_json)
+        st = resolve_station(table, fa, self._office_code, self._class10_code, self._station_opt)
+        self._location = station_latlon(table[st])
+        self._source = f"amedas:{table[st].get('kjName', st)}"
+
+    async def _pixel(self, element: str, base: str, valid: str) -> Any:
+        """タイルの地点の画素を段階にする。404 は None を返す（例外は投げる）。"""
+        z, table, _ = _NC_LAYERS[element]
+        x, y, px, py = tile_pixel(self._location[0], self._location[1], z)
+        url = NOWCAST_TILE_URL.format(base=base, valid=valid, element=element, z=z, x=x, y=y)
+        png = await async_get_tile(self.hass, url, self._fetch_tile)
+        if png is None:
+            return None
+        rgba = await self.hass.async_add_executor_job(_read_pixel, png, px, py)
+        value = classify(rgba, table)
+        if value is None and rgba[:3] not in self._warned_colors:
+            self._warned_colors.add(rgba[:3])
+            _LOGGER.warning("Unknown nowcast colour %s in %s", rgba, element)
+        return value
+
+    async def _nd(self, element: str, base: str) -> bool:
+        """いまのタイルの地点が観測の欠けか。"""
+        z, _, nd = _NC_LAYERS[element]
+        x, y, px, py = tile_pixel(self._location[0], self._location[1], z)
+        url = NOWCAST_TILE_URL.format(base=base, valid=base, element=nd, z=z, x=x, y=y)
+        png = await async_get_tile(self.hass, url, self._fetch_tile)
+        if png is None:
+            return False
+        rgba = await self.hass.async_add_executor_job(_read_pixel, png, px, py)
+        return rgba[3] != 0
+
+    async def _element(self, element: str, base: str, valids: list[str], threshold: float) -> dict:
+        """1 つの要素のいまと予測を読んで要約する。いまのタイルが無ければ例外。"""
+        bt = parse_time(base)
+        out: dict[str, Any] = {"basetime": bt, "now": None, "max": None, "max_at": None,
+                               "start_in": None, "any": None, "complete": False, "missing": True}
+        if self._now() - bt > timedelta(minutes=NOWCAST_MAX_AGE_MINUTES):
+            return out
+        if await self._nd(element, base):
+            return out
+        values = []
+        for i, v in enumerate(valids):
+            try:
+                val = await self._pixel(element, base, v)
+            except Exception:  # noqa: BLE001
+                if i == 0:
+                    raise
+                val = None
+            if i == 0 and val is None:
+                raise UpdateFailed(f"nowcast {element} tile for now is missing")
+            values.append((parse_time(v), val))
+        rain = element == "hrpns"
+        nums = [(t, (v[0] if rain else v) if v is not None else None) for t, v in values]
+        s = summarize(bt, nums, threshold)
+        if rain:
+            s["now"] = values[0][1]
+            s["max"] = None if s["max"] is None else (s["max"], _RAIN_RANGE.get(s["max"], ""))
+        s["series"] = nums
+        out.update(s)
+        out["missing"] = False
+        return out
+
+    async def _update(self) -> dict[str, Any]:
+        if self._source is None:
+            await self._resolve_location()
+        n1 = await self._fetch_json(NOWCAST_TIMES_URL.format("N1"))
+        n2 = await self._fetch_json(NOWCAST_TIMES_URL.format("N2"))
+        n3 = await self._fetch_json(NOWCAST_TIMES_URL.format("N3"))
+        rt = rain_times(n1, n2)
+        if rt is None:
+            raise UpdateFailed("nowcast rain times are not aligned")
+        result = dict(self._prev)
+        if rt[0] != self._prev_base["rain"] or self._prev["rain"] is None:
+            result["rain"] = await self._element("hrpns", rt[0], rt[1], self._threshold)
+            self._prev_base["rain"] = rt[0]
+        tt = n3_times(n3)
+        for key, element in (("thunder", "thns"), ("tornado", "trns")):
+            if tt is None:
+                continue
+            if tt[0] == self._prev_base[key] and self._prev[key] is not None:
+                continue
+            try:
+                result[key] = await self._element(element, tt[0], tt[1], 1.0)
+                self._prev_base[key] = tt[0]
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("nowcast %s failed: %s", element, err)
+        emit = not self._first and not self._failed
+        self._events(result, emit)
+        self._prev = {k: result.get(k) for k in ("rain", "thunder", "tornado")}
+        return {"location_source": self._source, **self._prev}
+
+    def _fire(self, kind: str, basetime: dt.datetime, extra: dict) -> None:
+        self.hass.bus.async_fire(EVENT_NOWCAST, {
+            "class20_code": self._class20_code,
+            "area_name": self._area_name,
+            "kind": kind,
+            "basetime": basetime.isoformat(),
+            **extra,
+        })
+
+    def _events(self, data: dict, emit: bool) -> None:
+        rain = data.get("rain")
+        if rain and not rain["missing"]:
+            now = rain["basetime"]
+            approaching = rain["start_in"] is not None and rain["start_in"] > 0
+            if self._gates["rain_approaching"].step(approaching, now, emit):
+                self._fire("rain_approaching", now, {
+                    "minutes": rain["start_in"], "max_mm_h": rain["max"][0], "max_range": rain["max"][1]})
+            heavy = summarize(now, rain["series"], HEAVY_RAIN_MM_H)
+            if self._gates["heavy_rain_approaching"].step(heavy["any"], now, emit):
+                self._fire("heavy_rain_approaching", now, {
+                    "minutes": heavy["start_in"], "max_mm_h": rain["max"][0], "max_range": rain["max"][1]})
+        for key, kind, level in (("thunder", "thunder_approaching", 2), ("tornado", "tornado_approaching", 1)):
+            el = data.get(key)
+            if not el or el["missing"]:
+                continue
+            now = el["basetime"]
+            s = summarize(now, el["series"], level)
+            if self._gates[kind].step(s["any"], now, emit):
+                self._fire(kind, now, {"level": el["max"], "minutes": s["start_in"]})
