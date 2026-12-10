@@ -28,3 +28,17 @@ def test_relevant_entries_latest_per_product():
     entries = parse_feed(FEED)
     rel = relevant_entries(entries, office_code="400000")
     assert len(rel) == len({e["product"] for e in rel})
+
+
+def test_sokuho_prefers_latest_kirokuame_entry():
+    from custom_components.jma_weather.bosai_feed import relevant_entries
+    e = lambda prod, upd, title, content="": {"product": prod, "office": "440000", "updated": upd,
+                                             "title": title, "content": content, "url": f"u_{prod}_{upd}"}
+    entries = [
+        e("VPBS50", "2026-12-06T00:10:00Z", "府県気象防災速報", "【大分県気象防災速報（記録的短時間大雨）】…"),
+        e("VPBS50", "2026-12-06T00:15:00Z", "府県気象防災速報", "【大分県気象防災速報（線状降水帯直前予測）】…"),
+    ]
+    got = {x["product"]: x for x in relevant_entries(entries, "440000")}
+    assert got["VPBS50"]["updated"] == "2026-12-06T00:10:00Z"
+    only_senjo = [entries[1]]
+    assert relevant_entries(only_senjo, "440000")[0]["updated"] == "2026-12-06T00:15:00Z"

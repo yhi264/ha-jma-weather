@@ -120,3 +120,10 @@ def test_body_names_region_uses_editorial_office():
     assert body_names(pref, area) == ["20261205072428_0_VPFJ51_440000"]
     unknown = {**region, "editorialOffice": "どこか"}
     assert body_names(unknown, area) == ["20261205203047_0_VPCJ51_010900"]
+
+
+def test_body_names_kanto_honcho_alias():
+    from custom_components.jma_weather.text_parse import body_names
+    area = {"offices": {"130000": {"officeName": "気象庁"}}}
+    row = {"kind": "region", "jsonName": "20261205000000_0_VPCJ51_010300", "editorialOffice": "気象庁本庁"}
+    assert body_names(row, area)[0] == "20261205000000_0_VPCJ51_130000"

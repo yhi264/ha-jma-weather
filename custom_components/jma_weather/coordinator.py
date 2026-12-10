@@ -975,6 +975,7 @@ class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._center: str | None = None
         self._center_known = False
         self._seen: set[str] = set()
+        self._suppressed: set[str] = set()  # appeared while events were suppressed
         self._bodies: dict[str, dict] = {}
         self._first = True
         self._failed = False
@@ -1009,13 +1010,17 @@ class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             self._center = center_of(area, self._office_code)
             self._center_known = True
         index = await async_get_fresh(self.hass, TEXT_INDEX_URL, self._fetch_json, self._index_ttl)
-        rows = select_rows(index if isinstance(index, list) else [], self._office_code, self._center)
+        if not isinstance(index, list):
+            raise UpdateFailed("text info index is not a list")
+        rows = select_rows(index, self._office_code, self._center)
         emit = not self._first and not self._failed
         names = {r["jsonName"] for r in rows if r.get("jsonName")}
         for row in sorted(rows, key=lambda r: r.get("reportDatetime") or ""):
             name = row.get("jsonName")
             if not name or name in self._seen:
                 continue
+            if not emit:
+                self._suppressed.add(name)
             body = None
             for cand in body_names(row, area):
                 try:
@@ -1027,11 +1032,13 @@ class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 continue  # retried next time
             self._bodies[name] = body
             self._seen.add(name)
-            if emit:
+            if emit and name not in self._suppressed:
                 self._fire(row, body)
-        # forget reports that left the index
-        self._seen &= names
-        self._bodies = {k: v for k, v in self._bodies.items() if k in names}
+        # forget reports that left the index (an empty index is treated as a glitch, not as "all gone")
+        if index:
+            self._seen &= names
+            self._suppressed &= names
+            self._bodies = {k: v for k, v in self._bodies.items() if k in names}
         now = self._now()
         data: dict[str, Any] = {}
         for kind in ("pref", "region"):

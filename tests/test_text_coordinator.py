@@ -130,3 +130,33 @@ async def test_text_failure_keeps_entry_loaded(hass, setup_forecast_entry):
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.text.last_update_success is False
     assert hass.states.get("sensor.jma_weather_1310100_warnings") is not None
+
+
+async def test_body_failed_while_suppressed_never_fires(hass):
+    events = async_capture_events(hass, EVENT_TEXT)
+    fake = TextFake()
+    fake.fail_bodies = {"20261205203725_0_VPFJ51_440000"}
+    c = _coord(hass, fake)
+    await c.async_refresh()  # first fetch: suppressed, one body fails
+    fake.fail_bodies = set()
+    await c.async_refresh()  # body arrives now: still must not fire
+    await hass.async_block_till_done()
+    assert events == []
+    assert c.data["pref"]["headline"]  # but it is shown
+
+
+async def test_empty_or_bad_index_does_not_replay_week(hass):
+    events = async_capture_events(hass, EVENT_TEXT)
+    fake = TextFake()
+    c = _coord(hass, fake)
+    await c.async_refresh()
+    good = fake.rows
+    fake.rows = []
+    await c.async_refresh()
+    fake.rows = good
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    assert events == []
+    fake.rows = {"error": "x"}
+    await c.async_refresh()
+    assert c.last_update_success is False

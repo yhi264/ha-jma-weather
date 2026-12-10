@@ -6,7 +6,9 @@ from typing import Any
 
 from defusedxml import ElementTree as ET  # XXE/billion-laughs 対策。HA core 非同梱のため依存に明示済
 
-from .const import BOSAI_PRODUCTS
+from .const import BOSAI_PRODUCTS, PRODUCT_SOKUHO
+
+_KIROKU = "記録的短時間大雨"
 
 _ATOM = "{http://www.w3.org/2005/Atom}"
 # ファイル名 {時刻}_0_{種別}_{office}.xml から種別と office を取る
@@ -39,12 +41,21 @@ def parse_feed(xml_text: str) -> list[dict[str, Any]]:
 def relevant_entries(
     entries: list[dict[str, Any]], office_code: str
 ) -> list[dict[str, Any]]:
-    """対象 office かつ対象種別の entry を、種別ごとに updated 最新1件だけ返す。"""
+    """対象 office かつ対象種別の entry を、種別ごとに updated 最新1件だけ返す。
+
+    府県気象防災速報（線状降水帯などが続けて出る）は、記録的短時間大雨の entry があればその最新を選ぶ。
+    """
     latest: dict[str, dict[str, Any]] = {}
+    kiroku: dict[str, Any] | None = None
     for e in entries:
         if e["office"] != office_code or e["product"] not in BOSAI_PRODUCTS:
             continue
         cur = latest.get(e["product"])
         if cur is None or e["updated"] > cur["updated"]:
             latest[e["product"]] = e
+        if e["product"] == PRODUCT_SOKUHO and (_KIROKU in e.get("title", "") or _KIROKU in e.get("content", "")):
+            if kiroku is None or e["updated"] > kiroku["updated"]:
+                kiroku = e
+    if kiroku is not None:
+        latest[PRODUCT_SOKUHO] = kiroku
     return list(latest.values())

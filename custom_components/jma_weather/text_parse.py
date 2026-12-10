@@ -14,6 +14,8 @@ TEXT_KINDS = {
     "地方気象解説情報": "region",
 }
 SENJO_HOURS = 3
+# editorialOffice names in the index that differ from area.json's officeName
+OFFICE_ALIASES = {"気象庁本庁": "気象庁"}
 
 
 def center_of(area_json: dict, office: str) -> str | None:
@@ -48,6 +50,7 @@ def body_names(row: dict, area_json: dict) -> list[str]:
     names: list[str] = []
     if row.get("kind") == "region":
         office = row.get("editorialOffice")
+        office = OFFICE_ALIASES.get(office, office)
         for code, o in (area_json or {}).get("offices", {}).items():
             if office and o.get("officeName") == office:
                 names.append(name.rsplit("_", 1)[0] + "_" + code)
