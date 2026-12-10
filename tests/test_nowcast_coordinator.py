@@ -184,3 +184,39 @@ async def test_nowcast_failure_keeps_entry_loaded(hass, setup_forecast_entry):
     assert entry.state is ConfigEntryState.LOADED
     assert entry.runtime_data.nowcast.last_update_success is False
     assert hass.states.get("sensor.jma_weather_1310100_warnings") is not None
+
+
+async def test_stale_when_times_stop(hass):
+    """時刻の一覧が止まって basetime が変わらなくても、30 分を超えたら unknown にする。"""
+    fake = Fake(OITA)
+    fake.rain = {20: (160, 210, 255)}
+    fake.thunder = {20: (255, 170, 0)}
+    c = _coord(hass, fake, location=OITA)
+    await c.async_refresh()
+    assert c.data["rain"]["missing"] is False
+    c._now = lambda: B0.astimezone(JST) + dt.timedelta(hours=3)
+    await c.async_refresh()
+    assert c.data["rain"]["missing"] is True and c.data["rain"]["any"] is None
+    assert c.data["thunder"]["missing"] is True and c.data["thunder"]["max"] is None
+
+
+async def test_unknown_now_colour_rain_is_missing_not_failure(hass):
+    fake = Fake(OITA)
+    fake.rain = {0: (0, 128, 0)}
+    c = _coord(hass, fake, location=OITA)
+    await c.async_refresh()
+    assert c.last_update_success
+    assert c.data["rain"]["missing"] is True and c.data["rain"]["now"] is None
+
+
+async def test_unknown_now_colour_thunder_is_missing(hass):
+    fake = Fake(OITA)
+    fake.thunder = {0: (255, 170, 0)}
+    c = _coord(hass, fake, location=OITA)
+    await c.async_refresh()
+    assert c.data["thunder"]["now"] == 2
+    fake.step(10)
+    fake.thunder = {0: (0, 128, 0)}
+    await c.async_refresh()
+    assert c.last_update_success
+    assert c.data["thunder"]["missing"] is True and c.data["thunder"]["now"] is None

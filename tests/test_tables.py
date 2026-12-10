@@ -88,3 +88,13 @@ async def test_tile_expires(hass):
     with patch("custom_components.jma_weather.tables.time.monotonic", return_value=1000.0 + 11 * 60):
         await async_get_tile(hass, "t", fetch)
     assert calls == ["t", "t"]
+
+
+async def test_tile_none_cached_briefly(hass):
+    """404 は短くだけ置く（一覧がタイルより先に出たときに取り直せるように）。"""
+    fetch, calls = _counting(result=None)
+    with patch("custom_components.jma_weather.tables.time.monotonic", return_value=1000.0):
+        await async_get_tile(hass, "t", fetch)
+    with patch("custom_components.jma_weather.tables.time.monotonic", return_value=1061.0):
+        await async_get_tile(hass, "t", fetch)
+    assert calls == ["t", "t"]
