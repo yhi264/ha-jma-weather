@@ -16,7 +16,7 @@ from .const import (
 )
 from .coordinator import (
     JmaAmedasCoordinator, JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaKikikuruCoordinator,
-    JmaNowcastCoordinator, JmaTextCoordinator,
+    JmaNowcastCoordinator, JmaTextCoordinator, JmaTyphoonCoordinator,
     JmaWarningCoordinator,
 )
 
@@ -34,6 +34,7 @@ class JmaRuntimeData:
     nowcast: JmaNowcastCoordinator
     kikikuru: JmaKikikuruCoordinator
     text: JmaTextCoordinator
+    typhoon: JmaTyphoonCoordinator
 
 
 type JmaConfigEntry = ConfigEntry[JmaRuntimeData]
@@ -126,9 +127,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     )
     await text.async_refresh()
 
+    # 台風（地点ごと、ナウキャストの座標）。取得に失敗しても entry は止めない
+    typhoon = JmaTyphoonCoordinator(
+        hass,
+        session=session,
+        class10_code=entry.data.get(CONF_CLASS10, ""),
+        class20_code=entry.data[CONF_CLASS20],
+        area_name=entry.data.get(CONF_AREA_NAME, ""),
+        nowcast=nowcast,
+    )
+    await typhoon.async_refresh()
+
     entry.runtime_data = JmaRuntimeData(
         warning=warning, bosai=bosai, forecast=forecast, amedas=amedas, nowcast=nowcast,
-        kikikuru=kikikuru, text=text,
+        kikikuru=kikikuru, text=text, typhoon=typhoon,
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))

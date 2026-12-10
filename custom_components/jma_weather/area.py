@@ -49,3 +49,9 @@ def resolve_class10(area: dict[str, Any], class20_code: str) -> str | None:
     if not c15:
         return None
     return c15.get("parent")  # = class10 コード
+
+
+def resolve_class15(area: dict[str, Any], class20_code: str) -> str | None:
+    """class20 の親の class15 コードを返す。"""
+    c20 = area.get("class20s", {}).get(class20_code)
+    return c20.get("parent") if c20 else None

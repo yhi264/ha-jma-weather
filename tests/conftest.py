@@ -36,7 +36,9 @@ def no_forecast_network():
         m + "JmaKikikuruCoordinator._fetch_json", side_effect=_fail
     ), patch(m + "JmaKikikuruCoordinator._fetch_tile", side_effect=_fail), patch(
         m + "JmaTextCoordinator._fetch_json", side_effect=_fail
-    ), patch(m + "JmaTextCoordinator._fetch_text", side_effect=_fail):
+    ), patch(m + "JmaTextCoordinator._fetch_text", side_effect=_fail), patch(
+        m + "JmaTyphoonCoordinator._fetch_json", side_effect=_fail
+    ), patch(m + "JmaTyphoonCoordinator._fetch_text", side_effect=_fail):
         yield
 
 
@@ -325,6 +327,44 @@ def setup_text_entry(hass, setup_nowcast_entry):
             p.start()
         entry, _ = await setup_nowcast_entry(options)
         return entry, tfake, tnow
+
+    yield _setup
+    for p in patches:
+        p.stop()
+
+
+@pytest.fixture
+def setup_typhoon_entry(hass, setup_nowcast_entry):
+    """大分市（4420100、座標は大分市役所付近）を、台風の偽の気象庁で立ち上げる。
+
+    返す yfake に報を add し、ynow["now"] を進めてから entry.runtime_data.typhoon.async_refresh() を呼ぶ。
+    """
+    from unittest.mock import patch
+
+    from typhoon_fake import NOW, TyphoonFake
+
+    yfake = TyphoonFake()
+    ynow = {"now": NOW}
+    m = "custom_components.jma_weather.coordinator."
+
+    async def y_json(self, url):
+        return await yfake.json(url)
+
+    async def y_text(self, url):
+        return await yfake.text(url)
+
+    patches = [
+        patch(m + "JmaTyphoonCoordinator._fetch_json", y_json),
+        patch(m + "JmaTyphoonCoordinator._fetch_text", y_text),
+        patch(m + "JmaTyphoonCoordinator._now", lambda self: ynow["now"]),
+        patch(m + "TYPHOON_FEED_TTL", 0.0),
+    ]
+
+    async def _setup(options=None):
+        for p in patches:
+            p.start()
+        entry, _ = await setup_nowcast_entry(options)
+        return entry, yfake, ynow
 
     yield _setup
     for p in patches:

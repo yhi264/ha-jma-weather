@@ -188,3 +188,15 @@ TEXT_SCAN_INTERVAL = 300
 TEXT_INDEX_TTL = 60.0
 EVENT_TEXT = "jma_weather_text"
 TEXT_LATEST_HOURS = 24
+
+# --- G: 台風 ---
+TYPHOON_FEED_URLS = (
+    "https://www.data.jma.go.jp/developer/xml/feed/extra_l.xml",
+    "https://www.data.jma.go.jp/developer/xml/feed/other_l.xml",
+)
+TYPHOON_PRODUCTS = ("VPTW60", "VPTW61", "VPTW62")
+PRODUCT_TYPHOON_PROB = "VPTA50"
+TYPHOON_SCAN_INTERVAL = 600
+TYPHOON_FEED_TTL = 60.0
+TYPHOON_MAX_AGE_H = 12
+EVENT_TYPHOON = "jma_weather_typhoon"

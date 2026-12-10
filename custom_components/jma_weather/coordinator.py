@@ -17,6 +17,13 @@ from .amedas_parse import (
 from .bosai_feed import parse_feed, relevant_entries
 from .bosai_parse import parse_doshakei, parse_kirokuame, parse_tatsumaki
 from .const import (
+    EVENT_TYPHOON,
+    PRODUCT_TYPHOON_PROB,
+    TYPHOON_FEED_TTL,
+    TYPHOON_FEED_URLS,
+    TYPHOON_MAX_AGE_H,
+    TYPHOON_PRODUCTS,
+    TYPHOON_SCAN_INTERVAL,
     AMEDAS_AUTO,
     AMEDAS_LATEST_URL,
     AMEDAS_POINT_URL,
@@ -60,6 +67,16 @@ from .const import (
     WARNING_FEED_URL,
     WEEK_AREA_URL,
 )
+from .typhoon_parse import (
+    distance_km as tc_distance_km,
+    in_storm as tc_in_storm,
+    is_ended as tc_is_ended,
+    is_typhoon,
+    parse_vpta,
+    parse_vptw,
+    prob_for,
+    warning_area_eta,
+)
 from .events import diff_info, diff_warnings, is_older, merge_info_last
 from .forecast_events import diff_days
 from .forecast_parse import parse_forecast, parse_overview, resolve_areas
@@ -80,7 +97,7 @@ from .nowcast_parse import (
     rain_times, summarize, tile_pixel,
 )
 from .warning_r06 import parse_warnings_r06
-from .area import AREA_URL
+from .area import AREA_URL, resolve_class15
 from .tables import async_get_fresh, async_get_table, async_get_tile
 from .text_parse import body_names, center_of, latest_report, parse_text_xml, row_tags, select_rows, senjo_active
 
@@ -1081,3 +1098,175 @@ class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             codes |= {c.get("class10Code") for c in row.get("senjouChokuzen") or []}
             payload["targets_location"] = self._class10_code in codes
         self.hass.bus.async_fire(EVENT_TEXT, payload)
+
+
+class JmaTyphoonCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """地点ごとの台風（暴風域に入る確率・最も近い台風・暴風域）。変化で jma_weather_typhoon を流す。"""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        session,
+        class10_code: str,
+        class20_code: str,
+        area_name: str,
+        nowcast: JmaNowcastCoordinator,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"{DOMAIN}_typhoon_{class20_code}",
+            update_interval=timedelta(seconds=TYPHOON_SCAN_INTERVAL),
+        )
+        self._session = session
+        self._class10_code = class10_code
+        self._class20_code = class20_code
+        self._area_name = area_name
+        self._nowcast = nowcast
+        self._class15: str | None = None
+        self._class15_known = False
+        self._feed_ttl = TYPHOON_FEED_TTL
+        self._first = True
+        self._failed = False
+        self._known: dict[str, bool] = {}  # event_id -> was a typhoon (TS+) when last seen
+        self._eta: dict[str, bool] = {}  # event_id -> warning area covered the point
+        self._storm: bool | None = None
+
+    def _now(self) -> dt.datetime:
+        return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
+
+    async def _fetch_json(self, url: str) -> Any:
+        async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+            resp.raise_for_status()
+            return await resp.json(content_type=None)
+
+    async def _fetch_text(self, url: str) -> str:
+        async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=60)) as resp:
+            resp.raise_for_status()
+            return await resp.text()
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        try:
+            data = await self._update()
+        except Exception as err:  # noqa: BLE001
+            self._failed = True
+            raise UpdateFailed(f"JMA typhoon fetch failed: {err}") from err
+        self._failed = False
+        self._first = False
+        return data
+
+    async def _parsed(self, url: str, parse) -> dict | None:
+        """報の本文を解析して地点の間で共有する（報は変わらない）。失敗はその報だけ飛ばす。"""
+        async def fetch(u: str) -> dict:
+            return parse(await self._fetch_text(u))
+
+        try:
+            return await async_get_table(self.hass, url, fetch)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("typhoon report %s failed: %s", url.rsplit("/", 1)[-1], type(err).__name__)
+            return None
+
+    async def _codes(self) -> list[str]:
+        if not self._class15_known:
+            try:
+                area = await async_get_table(self.hass, AREA_URL, self._fetch_json)
+                self._class15 = resolve_class15(area, self._class20_code)
+                self._class15_known = True
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("area table for typhoon failed: %s", type(err).__name__)
+        return [c for c in (self._class15, self._class10_code) if c]
+
+    async def _update(self) -> dict[str, Any]:
+        entries: dict[str, str] = {}
+        for feed_url in TYPHOON_FEED_URLS:
+            feed = await async_get_fresh(self.hass, feed_url, self._fetch_text, self._feed_ttl)
+            for e in parse_feed(feed):
+                if e["product"] in TYPHOON_PRODUCTS or e["product"] == PRODUCT_TYPHOON_PROB:
+                    entries[e["url"]] = e["product"]
+        now = self._now()
+        latest: dict[str, dict] = {}
+        probs: dict[str, dict] = {}
+        for url, product in entries.items():
+            if product == PRODUCT_TYPHOON_PROB:
+                v = await self._parsed(url, parse_vpta)
+                if v and v["event_id"] and v["report_datetime"] > (probs.get(v["event_id"]) or {}).get("report_datetime", ""):
+                    probs[v["event_id"]] = v
+                continue
+            tc = await self._parsed(url, parse_vptw)
+            if tc and tc["event_id"] and tc["report_datetime"] > (latest.get(tc["event_id"]) or {}).get("report_datetime", ""):
+                latest[tc["event_id"]] = tc
+        active = {eid: tc for eid, tc in latest.items() if not tc_is_ended(tc, now, TYPHOON_MAX_AGE_H)}
+
+        try:
+            point, _src = await self._nowcast.async_location()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("typhoon location unavailable: %s", type(err).__name__)
+            point = None
+
+        typhoons: list[dict] = []
+        for eid, tc in sorted(active.items()):
+            t = dict(tc)
+            d = None if point is None else tc_distance_km(tc, point)
+            t["distance_km"] = None if d is None else round(d, 1)
+            t["in_storm"] = None if point is None else tc_in_storm(tc, point)
+            t["eta"] = None if point is None else warning_area_eta(tc, point)
+            typhoons.append(t)
+
+        codes = await self._codes()
+        by_typhoon: dict[str, dict] = {}
+        prob_dt = ""
+        for eid in active:
+            v = probs.get(eid)
+            p = prob_for(v, codes) if v else None
+            if p is not None:
+                by_typhoon[eid] = p
+                prob_dt = max(prob_dt, v["report_datetime"])
+
+        located = [t for t in typhoons if t["distance_km"] is not None]
+        nearest = min(located, key=lambda t: t["distance_km"]) if located else None
+        in_storm = None if point is None else any(t["in_storm"] for t in typhoons)
+
+        self._events(typhoons, in_storm, nearest)
+        return {
+            "typhoons": typhoons,
+            "nearest": nearest,
+            "prob_24h": max((p["24h"] for p in by_typhoon.values()), default=0),
+            "prob_5d": max((p["5d"] for p in by_typhoon.values()), default=0),
+            "prob_by_typhoon": by_typhoon,
+            "prob_report_datetime": prob_dt or None,
+            "in_storm": in_storm,
+        }
+
+    def _events(self, typhoons: list[dict], in_storm: bool | None, nearest: dict | None) -> None:
+        emit = not self._first and not self._failed
+        for t in typhoons:
+            eid = t["event_id"]
+            typ = is_typhoon(t)
+            if emit and typ and self._known.get(eid) is not True:
+                self._fire("formed", t)
+            self._known[eid] = typ
+            covered = t["eta"] is not None
+            if t["in_storm"] is not None:  # location known
+                if emit and covered and not self._eta.get(eid, False):
+                    self._fire("warning_area", t, eta=t["eta"].isoformat())
+                self._eta[eid] = covered
+        if in_storm is not None:
+            if emit and self._storm is not None and in_storm != self._storm:
+                t = next((x for x in typhoons if x["in_storm"]), None) or nearest
+                self._fire("storm_entered" if in_storm else "storm_left", t)
+            self._storm = in_storm
+
+    def _fire(self, kind: str, tc: dict | None, **extra) -> None:
+        tc = tc or {}
+        payload = {
+            "class20_code": self._class20_code,
+            "area_name": self._area_name,
+            "kind": kind,
+            "event_id": tc.get("event_id"),
+            "number": tc.get("number"),
+            "name": tc.get("name"),
+            "report_datetime": tc.get("report_datetime"),
+            "distance_km": tc.get("distance_km"),
+            **extra,
+        }
+        self.hass.bus.async_fire(EVENT_TYPHOON, payload)
