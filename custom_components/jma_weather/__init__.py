@@ -16,7 +16,7 @@ from .const import (
 )
 from .coordinator import (
     JmaAmedasCoordinator, JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaKikikuruCoordinator,
-    JmaNowcastCoordinator, JmaTextCoordinator, JmaTyphoonCoordinator,
+    JmaNowcastCoordinator, JmaTextCoordinator, JmaTyphoonCoordinator, JmaVolcanoCoordinator,
     JmaWarningCoordinator,
 )
 
@@ -35,6 +35,7 @@ class JmaRuntimeData:
     kikikuru: JmaKikikuruCoordinator
     text: JmaTextCoordinator
     typhoon: JmaTyphoonCoordinator
+    volcano: JmaVolcanoCoordinator
 
 
 type JmaConfigEntry = ConfigEntry[JmaRuntimeData]
@@ -138,9 +139,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     )
     await typhoon.async_refresh()
 
+    # 火山（地点ごと、ナウキャストの座標）。取得に失敗しても entry は止めない
+    volcano = JmaVolcanoCoordinator(
+        hass,
+        session=session,
+        class20_code=entry.data[CONF_CLASS20],
+        area_name=entry.data.get(CONF_AREA_NAME, ""),
+        nowcast=nowcast,
+    )
+    await volcano.async_refresh()
+
     entry.runtime_data = JmaRuntimeData(
         warning=warning, bosai=bosai, forecast=forecast, amedas=amedas, nowcast=nowcast,
-        kikikuru=kikikuru, text=text, typhoon=typhoon,
+        kikikuru=kikikuru, text=text, typhoon=typhoon, volcano=volcano,
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))

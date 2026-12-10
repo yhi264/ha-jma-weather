@@ -14,9 +14,18 @@ from .amedas_parse import (
     ELEMENT_KEYS, ELEMENTS, HOURLY_KEYS, block_name, fill_candidates, parse_point, rain_step,
     resolve_station, station_latlon,
 )
+from .amedas_parse import distance_km as gc_km
 from .bosai_feed import parse_feed, relevant_entries
 from .bosai_parse import parse_doshakei, parse_kirokuame, parse_tatsumaki
 from .const import (
+    EVENT_VOLCANO,
+    VOLCANO_FEED_URL,
+    VOLCANO_LIST_URL,
+    VOLCANO_NEAR_KM,
+    VOLCANO_PRODUCTS,
+    VOLCANO_SCAN_INTERVAL,
+    VOLCANO_TTL,
+    VOLCANO_WARNING_URL,
     EVENT_TYPHOON,
     PRODUCT_TYPHOON_PROB,
     TYPHOON_FEED_TTL,
@@ -76,6 +85,15 @@ from .typhoon_parse import (
     parse_vptw,
     prob_for,
     warning_area_eta,
+)
+from .volcano_parse import (
+    ash_heavy,
+    levels_for,
+    parse_ash,
+    parse_vfvo50,
+    parse_vfvo56,
+    parse_vfvo70,
+    volcano_points,
 )
 from .events import diff_info, diff_warnings, is_older, merge_info_last
 from .forecast_events import diff_days
@@ -1270,3 +1288,175 @@ class JmaTyphoonCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             **extra,
         }
         self.hass.bus.async_fire(EVENT_TYPHOON, payload)
+
+
+_VOLCANO_PARSERS = {
+    "VFVO50": parse_vfvo50, "VFVO53": parse_ash, "VFVO54": parse_ash, "VFVO55": parse_ash,
+    "VFVO56": parse_vfvo56, "VFVO70": parse_vfvo70,
+}
+
+
+class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """地点ごとの火山（噴火警戒レベル・降灰）。噴火警報・噴火速報・降灰で jma_weather_volcano を流す。"""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        session,
+        class20_code: str,
+        area_name: str,
+        nowcast: JmaNowcastCoordinator,
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"{DOMAIN}_volcano_{class20_code}",
+            update_interval=timedelta(seconds=VOLCANO_SCAN_INTERVAL),
+        )
+        self._session = session
+        self._class20_code = class20_code
+        self._area_name = area_name
+        self._nowcast = nowcast
+        self._ttl = VOLCANO_TTL
+        self._first = True
+        self._failed = False
+        self._seen: set[str] = set()
+        self._eruptions: set[str] = set()  # EventIDs of eruption flashes fired here
+        self._list_warned = False
+
+    def _now(self) -> dt.datetime:
+        return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
+
+    async def _fetch_json(self, url: str) -> Any:
+        async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+            resp.raise_for_status()
+            return await resp.json(content_type=None)
+
+    async def _fetch_text(self, url: str) -> str:
+        async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+            resp.raise_for_status()
+            return await resp.text()
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        try:
+            data = await self._update()
+        except Exception as err:  # noqa: BLE001
+            self._failed = True
+            raise UpdateFailed(f"JMA volcano fetch failed: {err}") from err
+        self._failed = False
+        self._first = False
+        return data
+
+    async def _parsed(self, url: str, parse) -> dict | None:
+        async def fetch(u: str) -> dict:
+            return parse(await self._fetch_text(u))
+
+        try:
+            return await async_get_table(self.hass, url, fetch)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("volcano report %s failed: %s", url.rsplit("/", 1)[-1], type(err).__name__)
+            return None
+
+    async def _points(self) -> dict:
+        try:
+            return volcano_points(await async_get_table(self.hass, VOLCANO_LIST_URL, self._fetch_json))
+        except Exception as err:  # noqa: BLE001
+            if not self._list_warned:
+                self._list_warned = True
+                _LOGGER.warning("Volcano list unavailable, nearby volcanoes are not used: %s", type(err).__name__)
+            return {}
+
+    async def _update(self) -> dict[str, Any]:
+        warn = await async_get_fresh(self.hass, VOLCANO_WARNING_URL, self._fetch_json, self._ttl)
+        if not isinstance(warn, list):
+            raise UpdateFailed("volcano warning.json is not a list")
+        feed = await async_get_fresh(self.hass, VOLCANO_FEED_URL, self._fetch_text, self._ttl)
+        entries = [e for e in parse_feed(feed) if e["product"] in VOLCANO_PRODUCTS]
+        points = await self._points()
+        try:
+            point, _src = await self._nowcast.async_location()
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("volcano location unavailable: %s", type(err).__name__)
+            point = None
+        levels = levels_for(warn, self._class20_code, point, points, VOLCANO_NEAR_KM)
+
+        def near(code: str) -> bool:
+            return point is not None and code in points and gc_km(point, points[code][1]) <= VOLCANO_NEAR_KM
+
+        now = self._now()
+        emit = not self._first and not self._failed
+        city = self._class20_code
+        heavy: dict | None = None
+        amount: dict | None = None
+        warn70: dict | None = None
+        for e in entries:
+            r = await self._parsed(e["url"], _VOLCANO_PARSERS[e["product"]])
+            if r is None:
+                continue  # retried next time
+            product = e["product"]
+            if product in ("VFVO53", "VFVO54", "VFVO55"):
+                c = r["by_city"].get(city)
+                if c and c["until"] is not None and c["until"] > now:
+                    cand = {"amount": c["name"], "code": c["code"], "volcano": r["volcano"],
+                            "until": c["until"], "source": "forecast"}
+                    if amount is None or int(c["code"]) > int(amount["code"]):
+                        amount = cand
+                    if ash_heavy(c["code"]) and (heavy is None or int(c["code"]) > int(heavy["code"])):
+                        heavy = cand
+            elif product == "VFVO70" and city in r["by_city"]:
+                if warn70 is None or r["report_datetime"] > warn70["report_datetime"]:
+                    warn70 = {**r["by_city"][city], "report_datetime": r["report_datetime"]}
+            if e["url"] in self._seen:
+                continue
+            self._seen.add(e["url"])
+            if emit:
+                self._maybe_fire(product, r, near)
+        if entries:
+            self._seen &= {e["url"] for e in entries}
+
+        ash = None
+        if warn70 and warn70["active"]:
+            ash = {"amount": warn70["name"], "volcano": "", "until": None, "source": "warning"}
+            ashfall = True
+        elif heavy is not None:
+            ash, ashfall = {k: v for k, v in heavy.items() if k != "code"}, True
+        else:
+            ashfall = False
+            if amount is not None:
+                ash = {k: v for k, v in amount.items() if k != "code"}
+        return {**levels, "ashfall": ashfall, "ash": ash}
+
+    def _maybe_fire(self, product: str, r: dict, near) -> None:
+        city = self._class20_code
+        if product == "VFVO50":
+            if city in r["cities"] or near(r["volcano_code"]):
+                self._fire("warning", r, level=r["level"], last_level=r["last_level"], condition=r["condition"])
+        elif product == "VFVO56":
+            if r["info_type"] == "取消":
+                if r["event_id"] in self._eruptions:
+                    self._fire("eruption", r)
+            elif city in r["cities"] or near(r["volcano_code"]):
+                self._eruptions.add(r["event_id"])
+                self._fire("eruption", r)
+        elif product in ("VFVO54", "VFVO55"):
+            c = r["by_city"].get(city)
+            if c:
+                self._fire("ashfall", r, amount=c["name"])
+        elif product == "VFVO70":
+            c = r["by_city"].get(city)
+            if c and c["active"]:
+                self._fire("ashfall", r, amount=c["name"])
+
+    def _fire(self, kind: str, r: dict, **extra) -> None:
+        payload = {
+            "class20_code": self._class20_code,
+            "area_name": self._area_name,
+            "kind": kind,
+            "volcano": r.get("volcano", ""),
+            "volcano_code": r.get("volcano_code", ""),
+            "info_type": r.get("info_type", ""),
+            "report_datetime": r.get("report_datetime", ""),
+            "headline": r.get("headline", ""),
+            **extra,
+        }
+        self.hass.bus.async_fire(EVENT_VOLCANO, payload)

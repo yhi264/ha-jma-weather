@@ -200,3 +200,13 @@ TYPHOON_SCAN_INTERVAL = 600
 TYPHOON_FEED_TTL = 60.0
 TYPHOON_MAX_AGE_H = 12
 EVENT_TYPHOON = "jma_weather_typhoon"
+
+# --- G: 火山 ---
+VOLCANO_FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/eqvol_l.xml"
+VOLCANO_WARNING_URL = "https://www.jma.go.jp/bosai/volcano/data/warning.json"
+VOLCANO_LIST_URL = "https://www.jma.go.jp/bosai/volcano/const/volcano_list.json"
+VOLCANO_PRODUCTS = ("VFVO50", "VFVO53", "VFVO54", "VFVO55", "VFVO56", "VFVO70")
+VOLCANO_SCAN_INTERVAL = 600
+VOLCANO_TTL = 60.0
+VOLCANO_NEAR_KM = 60.0
+EVENT_VOLCANO = "jma_weather_volcano"

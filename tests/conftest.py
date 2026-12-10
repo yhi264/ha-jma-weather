@@ -38,7 +38,9 @@ def no_forecast_network():
         m + "JmaTextCoordinator._fetch_json", side_effect=_fail
     ), patch(m + "JmaTextCoordinator._fetch_text", side_effect=_fail), patch(
         m + "JmaTyphoonCoordinator._fetch_json", side_effect=_fail
-    ), patch(m + "JmaTyphoonCoordinator._fetch_text", side_effect=_fail):
+    ), patch(m + "JmaTyphoonCoordinator._fetch_text", side_effect=_fail), patch(
+        m + "JmaVolcanoCoordinator._fetch_json", side_effect=_fail
+    ), patch(m + "JmaVolcanoCoordinator._fetch_text", side_effect=_fail):
         yield
 
 
@@ -365,6 +367,41 @@ def setup_typhoon_entry(hass, setup_nowcast_entry):
             p.start()
         entry, _ = await setup_nowcast_entry(options)
         return entry, yfake, ynow
+
+    yield _setup
+    for p in patches:
+        p.stop()
+
+
+@pytest.fixture
+def setup_volcano_entry(hass, setup_nowcast_entry):
+    """大分市（4420100、座標は大分市役所付近）を、火山の偽の気象庁で立ち上げる。"""
+    from unittest.mock import patch
+
+    from volcano_fake import NOW, VolcanoFake
+
+    vfake = VolcanoFake()
+    vnow = {"now": NOW}
+    m = "custom_components.jma_weather.coordinator."
+
+    async def v_json(self, url):
+        return await vfake.json(url)
+
+    async def v_text(self, url):
+        return await vfake.text(url)
+
+    patches = [
+        patch(m + "JmaVolcanoCoordinator._fetch_json", v_json),
+        patch(m + "JmaVolcanoCoordinator._fetch_text", v_text),
+        patch(m + "JmaVolcanoCoordinator._now", lambda self: vnow["now"]),
+        patch(m + "VOLCANO_TTL", 0.0),
+    ]
+
+    async def _setup(options=None):
+        for p in patches:
+            p.start()
+        entry, _ = await setup_nowcast_entry(options)
+        return entry, vfake, vnow
 
     yield _setup
     for p in patches:
