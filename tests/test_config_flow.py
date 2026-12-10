@@ -137,7 +137,8 @@ async def test_options_save_keeps_scan_interval(hass):
         )
         await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert dict(entry.options) == {"scan_interval": 900, "amedas_station": "83216"}
+    assert dict(entry.options) == {"scan_interval": 900, "amedas_station": "83216",
+                                  "nowcast_custom_location": False, "nowcast_rain_threshold": "1"}
 
 
 async def test_options_without_tables(hass):
@@ -150,4 +151,74 @@ async def test_options_without_tables(hass):
             result["flow_id"], {"scan_interval": 600}
         )
         await hass.async_block_till_done()
-    assert dict(entry.options) == {"scan_interval": 600, "amedas_station": "83051"}
+    assert dict(entry.options) == {"scan_interval": 600, "amedas_station": "83051",
+                                  "nowcast_custom_location": False, "nowcast_rain_threshold": "1"}
+
+
+def _key(result, name):
+    return next(k for k in result["data_schema"].schema if str(k) == name)
+
+
+async def test_options_location_default_is_station(hass):
+    hass.config.latitude, hass.config.longitude = 35.0, 135.0
+    entry = _options_entry(hass)
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+    loc = _key(result, "nowcast_location").default()
+    assert abs(loc["latitude"] - (33 + 14.1 / 60)) < 1e-6
+    assert abs(loc["longitude"] - (131 + 37.1 / 60)) < 1e-6
+    assert _key(result, "nowcast_custom_location").default() is False
+    assert _key(result, "nowcast_rain_threshold").default() == "1"
+
+
+async def test_options_location_default_is_saved(hass):
+    entry = _options_entry(hass, {"nowcast_custom_location": True,
+                                  "nowcast_location": {"latitude": 35.6895, "longitude": 139.6917}})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _key(result, "nowcast_location").default() == {"latitude": 35.6895, "longitude": 139.6917}
+    assert _key(result, "nowcast_custom_location").default() is True
+
+
+async def test_options_save_without_custom_drops_location(hass):
+    entry = _options_entry(hass, {"scan_interval": 300, "nowcast_custom_location": True,
+                                  "nowcast_location": {"latitude": 35.6895, "longitude": 139.6917}})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {
+            "scan_interval": 300, "nowcast_custom_location": False,
+            "nowcast_location": {"latitude": 33.2382, "longitude": 131.6126}})
+        await hass.async_block_till_done()
+    assert "nowcast_location" not in entry.options
+    assert entry.options["nowcast_custom_location"] is False
+
+
+async def test_options_save_custom_location(hass):
+    entry = _options_entry(hass)
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {
+            "scan_interval": 300, "nowcast_custom_location": True,
+            "nowcast_location": {"latitude": 33.2382, "longitude": 131.6126, "radius": 100}})
+        await hass.async_block_till_done()
+    assert entry.options["nowcast_location"] == {"latitude": 33.2382, "longitude": 131.6126}
+
+
+async def test_options_threshold_saved(hass):
+    entry = _options_entry(hass, {"scan_interval": 900, "amedas_station": "83051"})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {
+            "scan_interval": 900, "nowcast_rain_threshold": "0"})
+        await hass.async_block_till_done()
+    assert entry.options["nowcast_rain_threshold"] == "0"
+    assert entry.options["scan_interval"] == 900 and entry.options["amedas_station"] == "83051"
+
+
+async def test_options_without_tables_hides_location(hass):
+    entry = _options_entry(hass)
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fail_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+    names = {str(k) for k in result["data_schema"].schema}
+    assert "nowcast_location" not in names and "nowcast_custom_location" not in names
+    assert "nowcast_rain_threshold" in names

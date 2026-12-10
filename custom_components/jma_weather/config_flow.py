@@ -10,12 +10,17 @@ from homeassistant.config_entries import (
 )
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import (
+    LocationSelector, LocationSelectorConfig, SelectSelector, SelectSelectorConfig,
+    SelectSelectorMode,
+)
 
-from .amedas_parse import default_station, station_choices
+from .amedas_parse import default_station, resolve_station, station_choices, station_latlon
 from .area import fetch_area, list_municipalities, list_offices, resolve_class10
 from .const import (
     AMEDAS_AUTO, AMEDAS_TABLE_URL, CONF_AMEDAS_STATION, FORECAST_AREA_URL,
     CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_LATITUDE, CONF_LONGITUDE,
+    CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD,
     CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
     WARNING_FEED_URL,
 )
@@ -130,10 +135,9 @@ class JmaConfigFlow(ConfigFlow, domain=DOMAIN):
 class JmaOptionsFlow(OptionsFlow):
     """更新間隔とアメダスの観測所を変える options flow。"""
 
-    async def _station_choices(self) -> dict[str, str] | None:
-        """観測所の選択肢。表が引けなければ None。"""
+    async def _tables(self) -> tuple[dict, dict] | None:
+        """観測所の表と予報の地域の表。引けなければ None。"""
         hass = self.hass
-        data = self.config_entry.data
 
         async def fetch(url: str) -> Any:
             return await _fetch_json_url(hass, url)
@@ -141,8 +145,16 @@ class JmaOptionsFlow(OptionsFlow):
         try:
             table = await async_get_table(hass, AMEDAS_TABLE_URL, fetch)
             fa = await async_get_table(hass, FORECAST_AREA_URL, fetch)
-            auto = default_station(fa, data[CONF_OFFICE], data.get(CONF_CLASS10, ""))
         except Exception:  # noqa: BLE001
+            return None
+        return table, fa
+
+    def _station_choices(self, table: dict, fa: dict) -> dict[str, str] | None:
+        """観測所の選択肢。代表の観測所が決まらなければ None。"""
+        data = self.config_entry.data
+        try:
+            auto = default_station(fa, data[CONF_OFFICE], data.get(CONF_CLASS10, ""))
+        except ValueError:
             return None
         auto_name = (table.get(auto) or {}).get("kjName", auto)
         choices = {AMEDAS_AUTO: f"自動（{auto_name}）"}
@@ -152,22 +164,50 @@ class JmaOptionsFlow(OptionsFlow):
             choices.update(station_choices({current: table[current]}, current[:2]))
         return choices
 
+    def _station_location(self, table: dict, fa: dict) -> dict[str, float] | None:
+        """ナウキャストの既定の座標（アメダスの観測所）。決まらなければ None。"""
+        data = self.config_entry.data
+        current = self.config_entry.options.get(CONF_AMEDAS_STATION, AMEDAS_AUTO)
+        try:
+            st = resolve_station(table, fa, data[CONF_OFFICE], data.get(CONF_CLASS10, ""), current)
+            lat, lon = station_latlon(table[st])
+        except (ValueError, KeyError):
+            return None
+        return {"latitude": lat, "longitude": lon}
+
     async def async_step_init(self, user_input=None) -> ConfigFlowResult:
-        current_station = self.config_entry.options.get(CONF_AMEDAS_STATION, AMEDAS_AUTO)
+        opts = self.config_entry.options
+        current_station = opts.get(CONF_AMEDAS_STATION, AMEDAS_AUTO)
         if user_input is not None:
-            return self.async_create_entry(
-                title="",
-                data={
-                    CONF_SCAN_INTERVAL: user_input[CONF_SCAN_INTERVAL],
-                    CONF_AMEDAS_STATION: user_input.get(CONF_AMEDAS_STATION, current_station),
-                },
-            )
-        current = self.config_entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
+            custom = bool(user_input.get(CONF_NOWCAST_CUSTOM, opts.get(CONF_NOWCAST_CUSTOM, False)))
+            out: dict[str, Any] = {
+                CONF_SCAN_INTERVAL: user_input[CONF_SCAN_INTERVAL],
+                CONF_AMEDAS_STATION: user_input.get(CONF_AMEDAS_STATION, current_station),
+                CONF_NOWCAST_CUSTOM: custom,
+                CONF_NOWCAST_THRESHOLD: user_input.get(
+                    CONF_NOWCAST_THRESHOLD, opts.get(CONF_NOWCAST_THRESHOLD, "1")),
+            }
+            loc = user_input.get(CONF_NOWCAST_LOCATION) or opts.get(CONF_NOWCAST_LOCATION)
+            if custom and loc:
+                out[CONF_NOWCAST_LOCATION] = {
+                    "latitude": float(loc["latitude"]), "longitude": float(loc["longitude"])}
+            return self.async_create_entry(title="", data=out)
+        current = opts.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         fields: dict = {
             vol.Required(CONF_SCAN_INTERVAL, default=current): vol.All(int, vol.Range(min=60))
         }
-        choices = await self._station_choices()
+        tables = await self._tables()
+        choices = self._station_choices(*tables) if tables else None
         if choices is not None:
             default = current_station if current_station in choices else AMEDAS_AUTO
             fields[vol.Optional(CONF_AMEDAS_STATION, default=default)] = vol.In(choices)
+        map_default = opts.get(CONF_NOWCAST_LOCATION) or (
+            self._station_location(*tables) if tables else None)
+        if map_default is not None:
+            fields[vol.Optional(CONF_NOWCAST_CUSTOM, default=bool(opts.get(CONF_NOWCAST_CUSTOM, False)))] = bool
+            fields[vol.Optional(CONF_NOWCAST_LOCATION, default=dict(map_default))] = LocationSelector(
+                LocationSelectorConfig(radius=False))
+        fields[vol.Optional(CONF_NOWCAST_THRESHOLD, default=opts.get(CONF_NOWCAST_THRESHOLD, "1"))] = (
+            SelectSelector(SelectSelectorConfig(
+                options=["1", "0"], translation_key="rain_threshold", mode=SelectSelectorMode.LIST)))
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))

@@ -11,6 +11,7 @@
     }
   },
   "options": {
-    "step": {"init": {"title": "JMA Weather オプション", "data": {"scan_interval": "更新間隔（秒）", "amedas_station": "アメダスの観測所"}, "data_description": {"amedas_station": "自動は予報の気温に使う観測所。無い項目は近くの観測所で補います"}}}
-  }
+    "step": {"init": {"title": "JMA Weather オプション", "data": {"scan_interval": "更新間隔（秒）", "amedas_station": "アメダスの観測所", "nowcast_custom_location": "ナウキャストの座標を自分で選ぶ", "nowcast_location": "ナウキャストの座標", "nowcast_rain_threshold": "降り出しのしきい値"}, "data_description": {"amedas_station": "自動は予報の気温に使う観測所。無い項目は近くの観測所で補います", "nowcast_custom_location": "オフのときは、アメダスの観測所の位置でナウキャストを見ます", "nowcast_location": "上をオンにしたときだけ使います", "nowcast_rain_threshold": "ナウキャストのセンサーとイベントで、これ以上を雨とみなします"}}}
+  },
+  "selector": {"rain_threshold": {"options": {"1": "1 mm/h 以上", "0": "弱い雨（1 mm/h 未満）も含める"}}}
 }
