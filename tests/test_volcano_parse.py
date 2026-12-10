@@ -134,3 +134,26 @@ def test_parse_vfvo70_and_release():
     r = parse_vfvo70(_read("vfvo70_release.xml"))
     assert r["by_city"]["4620100"]["active"] is False
     assert r["report_datetime"] == "2026-09-18T11:00:00+09:00"
+
+
+_TWO_PERIODS = """<?xml version="1.0" encoding="UTF-8"?>
+<Report xmlns="http://xml.kishou.go.jp/jmaxml1/"><Head xmlns="http://xml.kishou.go.jp/jmaxml1/informationBasis1/">
+<Title>t</Title><ReportDateTime>2021-05-14T12:31:00+09:00</ReportDateTime><EventID>506</EventID><InfoType>発表</InfoType></Head>
+<Body xmlns="http://xml.kishou.go.jp/jmaxml1/body/volcanology1/">
+<VolcanoInfo type="降灰予報（対象火山）"><Item><Kind><Name>降灰予報（詳細）</Name><Code>08</Code></Kind>
+<Areas><Area><Name>桜島</Name><Code>506</Code></Area></Areas></Item></VolcanoInfo>
+<AshInfos type="降灰予報（詳細）">
+<AshInfo type="予報　１時間後"><StartTime>2021-05-14T12:00:00+09:00</StartTime><EndTime>2021-05-14T13:00:00+09:00</EndTime>
+<Item><Kind><Name>やや多量の降灰</Name><Code>72</Code></Kind><Areas><Area><Name>鹿児島市</Name><Code>4620100</Code></Area></Areas></Item></AshInfo>
+<AshInfo type="予報　２時間後"><StartTime>2021-05-14T13:00:00+09:00</StartTime><EndTime>2021-05-14T18:00:00+09:00</EndTime>
+<Item><Kind><Name>少量の降灰</Name><Code>71</Code></Kind><Areas><Area><Name>鹿児島市</Name><Code>4620100</Code></Area></Areas></Item></AshInfo>
+</AshInfos></Body></Report>"""
+
+
+def test_ash_heavy_window_is_its_own():
+    """やや多量の時間帯は、その時間帯だけ（あとの少量の時間帯まで伸ばさない）。"""
+    c = parse_ash(_TWO_PERIODS)["by_city"]["4620100"]
+    assert c["code"] == "72"
+    assert c["until"] == dt.datetime(2021, 5, 14, 18, 0, tzinfo=JST)
+    assert c["heavy_from"] == dt.datetime(2021, 5, 14, 12, 0, tzinfo=JST)
+    assert c["heavy_until"] == dt.datetime(2021, 5, 14, 13, 0, tzinfo=JST)

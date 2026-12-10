@@ -40,6 +40,7 @@ def body(src: str, report: dt.datetime, event_id: str | None = None, center=None
 class TyphoonFake:
     def __init__(self):
         self.items: list[tuple[str, str, str, str]] = []  # (feed url, product, url, body)
+        self.updated: dict[str, str] = {}  # url -> feed updated (UTC)
         self.fail_feeds: set[str] = set()
         self.fail_bodies: set[str] = set()
         self.calls: list[str] = []
@@ -50,6 +51,7 @@ class TyphoonFake:
         stamp = when.astimezone(dt.UTC).strftime("%Y%m%d%H%M%S")
         url = f"https://www.data.jma.go.jp/developer/xml/data/{stamp}_{self.n}_0_{product}_010000.xml"
         self.items.append((feed, product, url, text))
+        self.updated[url] = when.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         return url
 
     async def json(self, url):
@@ -63,7 +65,7 @@ class TyphoonFake:
             if url in self.fail_feeds:
                 raise OSError("down")
             entries = "".join(
-                f"<entry><title>{p}</title><id>{u}</id><updated>2026-09-01T00:00:00Z</updated>"
+                f"<entry><title>{p}</title><id>{u}</id><updated>{self.updated[u]}</updated>"
                 f"<content type=\"text\">x</content></entry>"
                 for f, p, u, _ in self.items if f == url)
             return f'<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom">{entries}</feed>'

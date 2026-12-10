@@ -199,6 +199,7 @@ def parse_ash(xml_text: str) -> dict[str, Any]:
     for ash in (body.iter() if body is not None else []):
         if _local(ash.tag) != "AshInfo":
             continue
+        start = _parse_dt(_ctext(ash, "StartTime"))
         end = _parse_dt(_ctext(ash, "EndTime"))
         for item in ash:
             if _local(item.tag) != "Item":
@@ -208,11 +209,17 @@ def parse_ash(xml_text: str) -> dict[str, Any]:
             if code not in _ASH_CODES:
                 continue
             for city in _area_codes(item):
-                cur = by_city.setdefault(city, {"code": code, "name": name, "until": end})
+                cur = by_city.setdefault(city, {"code": code, "name": name, "until": end,
+                                                "heavy_from": None, "heavy_until": None})
                 if int(code) > int(cur["code"]):
                     cur["code"], cur["name"] = code, name
                 if end is not None and (cur["until"] is None or end > cur["until"]):
                     cur["until"] = end
+                if ash_heavy(code):  # the heavy span is its own, not the whole report
+                    if start is not None and (cur["heavy_from"] is None or start < cur["heavy_from"]):
+                        cur["heavy_from"] = start
+                    if end is not None and (cur["heavy_until"] is None or end > cur["heavy_until"]):
+                        cur["heavy_until"] = end
     return {**head, "volcano": volcano, "volcano_code": vcode, "kind": kind, "by_city": by_city}
 
 

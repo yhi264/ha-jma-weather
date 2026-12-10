@@ -18,6 +18,7 @@ from .amedas_parse import distance_km as gc_km
 from .bosai_feed import parse_feed, relevant_entries
 from .bosai_parse import parse_doshakei, parse_kirokuame, parse_tatsumaki
 from .const import (
+    VOLCANO_RECENT_H,
     EVENT_VOLCANO,
     VOLCANO_FEED_URL,
     VOLCANO_LIST_URL,
@@ -1118,6 +1119,28 @@ class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self.hass.bus.async_fire(EVENT_TEXT, payload)
 
 
+def _feed_time(s: str) -> dt.datetime | None:
+    """Atom の updated（UTC の Z 付き）を時刻に。"""
+    try:
+        return dt.datetime.fromisoformat(s.replace("Z", "+00:00")) if s else None
+    except ValueError:
+        return None
+
+
+async def _shared_report(hass: HomeAssistant, url: str, fetch_text, parse) -> dict:
+    """報の本文を取り、executor で解析して、地点の間で共有する（報は変わらない）。"""
+    async def fetch(u: str) -> dict:
+        text = await fetch_text(u)
+        return await hass.async_add_executor_job(parse, text)
+
+    return await async_get_table(hass, url, fetch)
+
+
+async def _feed_entries(hass: HomeAssistant, url: str, fetch_text, ttl: float) -> list[dict]:
+    feed = await async_get_fresh(hass, url, fetch_text, ttl)
+    return await hass.async_add_executor_job(parse_feed, feed)
+
+
 class JmaTyphoonCoordinator(DataUpdateCoordinator[dict[str, Any]]):
     """地点ごとの台風（暴風域に入る確率・最も近い台風・暴風域）。変化で jma_weather_typhoon を流す。"""
 
@@ -1149,6 +1172,7 @@ class JmaTyphoonCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._known: dict[str, bool] = {}  # event_id -> was a typhoon (TS+) when last seen
         self._eta: dict[str, bool] = {}  # event_id -> warning area covered the point
         self._storm: bool | None = None
+        self._suppressed: set[str] = set()  # report URLs seen while events were suppressed
 
     def _now(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
@@ -1175,11 +1199,8 @@ class JmaTyphoonCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     async def _parsed(self, url: str, parse) -> dict | None:
         """報の本文を解析して地点の間で共有する（報は変わらない）。失敗はその報だけ飛ばす。"""
-        async def fetch(u: str) -> dict:
-            return parse(await self._fetch_text(u))
-
         try:
-            return await async_get_table(self.hass, url, fetch)
+            return await _shared_report(self.hass, url, self._fetch_text, parse)
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("typhoon report %s failed: %s", url.rsplit("/", 1)[-1], type(err).__name__)
             return None
@@ -1195,25 +1216,39 @@ class JmaTyphoonCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return [c for c in (self._class15, self._class10_code) if c]
 
     async def _update(self) -> dict[str, Any]:
-        entries: dict[str, str] = {}
-        for feed_url in TYPHOON_FEED_URLS:
-            feed = await async_get_fresh(self.hass, feed_url, self._fetch_text, self._feed_ttl)
-            for e in parse_feed(feed):
-                if e["product"] in TYPHOON_PRODUCTS or e["product"] == PRODUCT_TYPHOON_PROB:
-                    entries[e["url"]] = e["product"]
         now = self._now()
+        oldest = now - timedelta(hours=TYPHOON_MAX_AGE_H)
+        entries: dict[str, dict] = {}
+        for feed_url in TYPHOON_FEED_URLS:
+            for e in await _feed_entries(self.hass, feed_url, self._fetch_text, self._feed_ttl):
+                if e["product"] not in TYPHOON_PRODUCTS and e["product"] != PRODUCT_TYPHOON_PROB:
+                    continue
+                t = _feed_time(e["updated"])
+                if t is not None and t < oldest:  # an older report means the typhoon has ended anyway
+                    continue
+                entries[e["url"]] = e
+        emit = not self._first and not self._failed
+        if not emit:  # reports present while events are suppressed never fire later
+            self._suppressed |= set(entries)
+        self._suppressed &= set(entries)
         latest: dict[str, dict] = {}
-        probs: dict[str, dict] = {}
-        for url, product in entries.items():
-            if product == PRODUCT_TYPHOON_PROB:
-                v = await self._parsed(url, parse_vpta)
-                if v and v["event_id"] and v["report_datetime"] > (probs.get(v["event_id"]) or {}).get("report_datetime", ""):
-                    probs[v["event_id"]] = v
+        for url, e in entries.items():
+            if e["product"] == PRODUCT_TYPHOON_PROB:
                 continue
             tc = await self._parsed(url, parse_vptw)
             if tc and tc["event_id"] and tc["report_datetime"] > (latest.get(tc["event_id"]) or {}).get("report_datetime", ""):
-                latest[tc["event_id"]] = tc
+                latest[tc["event_id"]] = {**tc, "url": url}
         active = {eid: tc for eid, tc in latest.items() if not tc_is_ended(tc, now, TYPHOON_MAX_AGE_H)}
+        # probability reports are large: newest first, and stop once every active typhoon has one
+        probs: dict[str, dict] = {}
+        prob_entries = sorted((e for e in entries.values() if e["product"] == PRODUCT_TYPHOON_PROB),
+                              key=lambda e: e["updated"], reverse=True)
+        for e in prob_entries:
+            if set(active) <= set(probs):
+                break
+            v = await self._parsed(e["url"], parse_vpta)
+            if v and v["event_id"] and v["event_id"] not in probs:
+                probs[v["event_id"]] = v
 
         try:
             point, _src = await self._nowcast.async_location()
@@ -1260,12 +1295,13 @@ class JmaTyphoonCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         for t in typhoons:
             eid = t["event_id"]
             typ = is_typhoon(t)
-            if emit and typ and self._known.get(eid) is not True:
+            fire = emit and t.get("url") not in self._suppressed
+            if fire and typ and self._known.get(eid) is not True:
                 self._fire("formed", t)
             self._known[eid] = typ
             covered = t["eta"] is not None
             if t["in_storm"] is not None:  # location known
-                if emit and covered and not self._eta.get(eid, False):
+                if fire and covered and not self._eta.get(eid, False):
                     self._fire("warning_area", t, eta=t["eta"].isoformat())
                 self._eta[eid] = covered
         if in_storm is not None:
@@ -1348,11 +1384,8 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return data
 
     async def _parsed(self, url: str, parse) -> dict | None:
-        async def fetch(u: str) -> dict:
-            return parse(await self._fetch_text(u))
-
         try:
-            return await async_get_table(self.hass, url, fetch)
+            return await _shared_report(self.hass, url, self._fetch_text, parse)
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("volcano report %s failed: %s", url.rsplit("/", 1)[-1], type(err).__name__)
             return None
@@ -1370,8 +1403,17 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         warn = await async_get_fresh(self.hass, VOLCANO_WARNING_URL, self._fetch_json, self._ttl)
         if not isinstance(warn, list):
             raise UpdateFailed("volcano warning.json is not a list")
-        feed = await async_get_fresh(self.hass, VOLCANO_FEED_URL, self._fetch_text, self._ttl)
-        entries = [e for e in parse_feed(feed) if e["product"] in VOLCANO_PRODUCTS]
+        now = self._now()
+        oldest = now - timedelta(hours=VOLCANO_RECENT_H)
+        entries = []
+        for e in await _feed_entries(self.hass, VOLCANO_FEED_URL, self._fetch_text, self._ttl):
+            if e["product"] not in VOLCANO_PRODUCTS:
+                continue
+            t = _feed_time(e["updated"])
+            # only the ash warning is a lasting state; older forecasts, warnings and flashes no longer matter
+            if e["product"] != "VFVO70" and t is not None and t < oldest:
+                continue
+            entries.append(e)
         points = await self._points()
         try:
             point, _src = await self._nowcast.async_location()
@@ -1383,26 +1425,22 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         def near(code: str) -> bool:
             return point is not None and code in points and gc_km(point, points[code][1]) <= VOLCANO_NEAR_KM
 
-        now = self._now()
         emit = not self._first and not self._failed
         city = self._class20_code
-        heavy: dict | None = None
-        amount: dict | None = None
+        ash_reports: dict[tuple[str, str], dict] = {}
         warn70: dict | None = None
         for e in entries:
+            if not emit:  # reports present while events are suppressed never fire later
+                self._seen.add(e["url"])
             r = await self._parsed(e["url"], _VOLCANO_PARSERS[e["product"]])
             if r is None:
                 continue  # retried next time
             product = e["product"]
             if product in ("VFVO53", "VFVO54", "VFVO55"):
-                c = r["by_city"].get(city)
-                if c and c["until"] is not None and c["until"] > now:
-                    cand = {"amount": c["name"], "code": c["code"], "volcano": r["volcano"],
-                            "until": c["until"], "source": "forecast"}
-                    if amount is None or int(c["code"]) > int(amount["code"]):
-                        amount = cand
-                    if ash_heavy(c["code"]) and (heavy is None or int(c["code"]) > int(heavy["code"])):
-                        heavy = cand
+                # a newer flash/detailed forecast for the same volcano replaces the older one
+                key = (r["volcano_code"], "定時" if r["kind"] == "定時" else "flash")
+                if key not in ash_reports or r["report_datetime"] > ash_reports[key]["report_datetime"]:
+                    ash_reports[key] = r
             elif product == "VFVO70" and city in r["by_city"]:
                 if warn70 is None or r["report_datetime"] > warn70["report_datetime"]:
                     warn70 = {**r["by_city"][city], "report_datetime": r["report_datetime"]}
@@ -1413,6 +1451,21 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._maybe_fire(product, r, near)
         if entries:
             self._seen &= {e["url"] for e in entries}
+
+        heavy: dict | None = None
+        amount: dict | None = None
+        for r in ash_reports.values():
+            c = r["by_city"].get(city)
+            if not c:
+                continue
+            cand = {"amount": c["name"], "code": c["code"], "volcano": r["volcano"],
+                    "until": c["until"], "source": "forecast"}
+            if c["until"] is not None and c["until"] > now and (amount is None or int(c["code"]) > int(amount["code"])):
+                amount = cand
+            hf, hu = c.get("heavy_from"), c.get("heavy_until")
+            if hu is not None and hu > now and (hf is None or hf <= now):
+                if heavy is None or int(c["code"]) > int(heavy["code"]):
+                    heavy = {**cand, "until": hu}
 
         ash = None
         if warn70 and warn70["active"]:

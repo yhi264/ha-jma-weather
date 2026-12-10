@@ -174,3 +174,45 @@ async def test_volcano_failure_keeps_entry_loaded(hass, setup_volcano_entry):
     await entry.runtime_data.volcano.async_refresh()
     assert entry.state is ConfigEntryState.LOADED
     assert not entry.runtime_data.volcano.last_update_success
+
+
+async def test_first_body_failure_no_stale_event(hass):
+    """起動時に本文が取れなかった報で、あとからイベントを出さない。"""
+    events = async_capture_events(hass, EVENT_VOLCANO)
+    fake = VolcanoFake()
+    url = fake.add("VFVO54", "vfvo54_old.xml")
+    fake.fail_bodies.add(url)
+    c = _coord(hass, fake, "4620100", KAGOSHIMA)
+    await _run(hass, c)
+    fake.fail_bodies.clear()
+    await _run(hass, c)
+    await _run(hass, c)
+    assert c.data["ashfall"] is True
+    assert events == []
+
+
+async def test_old_ash_entries_not_fetched(hass):
+    """24 時間より前にフィードに載った降灰予報・噴火警報・噴火速報は取らない。"""
+    import datetime as dt
+    fake = VolcanoFake()
+    old = fake.add("VFVO53", "vfvo53_old.xml", when=NOW - dt.timedelta(hours=25))
+    new = fake.add("VFVO53", "vfvo53_old.xml", when=NOW - dt.timedelta(hours=1))
+    c = _coord(hass, fake, "4620100", KAGOSHIMA)
+    await _run(hass, c)
+    assert new in fake.calls and old not in fake.calls
+
+
+async def test_newer_flash_supersedes_older(hass):
+    """同じ火山の新しい速報・詳細が少量に改めたら、前の速報のやや多量で on にしない。"""
+    from volcano_fake import read
+    fake = VolcanoFake()
+    fake.add("VFVO54", "vfvo54_old.xml")
+    light = (read("vfvo54_old.xml")
+             .replace("<Name>やや多量の降灰</Name>\n<Code>72</Code>", "<Name>少量の降灰</Name>\n<Code>71</Code>")
+             .replace("2021-05-14T12:40:00+09:00</ReportDateTime>", "2021-05-14T12:45:00+09:00</ReportDateTime>"))
+    assert light.count("<Code>72</Code>") == 0
+    fake.add("VFVO55", "", text=light.replace("<Name>降灰予報（速報）</Name>", "<Name>降灰予報（詳細）</Name>"))
+    c = _coord(hass, fake, "4620100", KAGOSHIMA)
+    await _run(hass, c)
+    assert c.data["ashfall"] is False
+    assert c.data["ash"]["amount"] == "少量の降灰"

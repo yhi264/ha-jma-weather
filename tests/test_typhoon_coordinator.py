@@ -209,3 +209,42 @@ async def test_typhoon_failure_keeps_entry_loaded(hass, setup_typhoon_entry):
     await entry.runtime_data.typhoon.async_refresh()
     assert entry.state is ConfigEntryState.LOADED
     assert not entry.runtime_data.typhoon.last_update_success
+
+
+async def test_first_body_failure_no_stale_formed(hass):
+    """起動時に本文が取れなかった、すでにある台風で、あとから formed を出さない。"""
+    events = async_capture_events(hass, EVENT_TYPHOON)
+    fake = TyphoonFake()
+    url = fake.add("VPTW60", body(TS, NOW - H))
+    fake.fail_bodies.add(url)
+    now = {"now": NOW}
+    c = _coord(hass, fake, now)
+    await _run(hass, c)
+    fake.fail_bodies.clear()
+    await _run(hass, c)
+    await _run(hass, c)
+    assert c.data["typhoons"] and events == []
+
+
+async def test_old_reports_not_fetched(hass):
+    """12 時間より前にフィードに載った報は取らない（終わった扱い）。"""
+    fake = TyphoonFake()
+    old = fake.add("VPTW60", body(STORM, NOW - 13 * H), when=NOW - 13 * H)
+    now = {"now": NOW}
+    c = _coord(hass, fake, now)
+    await _run(hass, c)
+    assert old not in fake.calls
+
+
+async def test_vpta_newest_only(hass):
+    """確率の報は台風ごとに新しいものから取り、見つかったら古いものは取らない。"""
+    fake = TyphoonFake()
+    fake.add("VPTW60", body(STORM, NOW - H, center=FAR))
+    vp = VPTA.replace("<EventID>TC2001</EventID>", "<EventID>TC1725</EventID>")
+    older = fake.add("VPTA50", vp, when=NOW - 3 * H)
+    newer = fake.add("VPTA50", vp.replace("2021-03-19T16:55:00+09:00", "2021-03-19T19:55:00+09:00"), when=NOW - H)
+    now = {"now": NOW}
+    c = _coord(hass, fake, now)
+    await _run(hass, c)
+    assert newer in fake.calls and older not in fake.calls
+    assert c.data["prob_5d"] == 96

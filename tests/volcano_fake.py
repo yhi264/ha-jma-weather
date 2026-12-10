@@ -22,16 +22,19 @@ class VolcanoFake:
     def __init__(self):
         self.warn = copy.deepcopy(WARN)
         self.items: list[tuple[str, str, str]] = []  # (product, url, body)
+        self.updated: dict[str, str] = {}  # url -> feed updated (UTC)
         self.fail_feed = False
         self.fail_warn = False
         self.fail_list = False
+        self.fail_bodies: set[str] = set()
         self.calls: list[str] = []
         self.n = 0
 
-    def add(self, product: str, name: str) -> str:
+    def add(self, product: str, name: str, when: dt.datetime = NOW, text: str | None = None) -> str:
         self.n += 1
         url = f"https://www.data.jma.go.jp/developer/xml/data/20260101000000_{self.n}_0_{product}_010000.xml"
-        self.items.append((product, url, read(name)))
+        self.items.append((product, url, text if text is not None else read(name)))
+        self.updated[url] = when.astimezone(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         return url
 
     async def json(self, url):
@@ -52,9 +55,11 @@ class VolcanoFake:
             if self.fail_feed:
                 raise OSError("down")
             entries = "".join(
-                f"<entry><title>{p}</title><id>{u}</id><updated>2026-01-01T00:00:00Z</updated>"
+                f"<entry><title>{p}</title><id>{u}</id><updated>{self.updated[u]}</updated>"
                 f"<content type=\"text\">x</content></entry>" for p, u, _ in self.items)
             return f'<?xml version="1.0" encoding="UTF-8"?><feed xmlns="http://www.w3.org/2005/Atom">{entries}</feed>'
+        if url in self.fail_bodies:
+            raise OSError("down")
         for _, u, t in self.items:
             if u == url:
                 return t
