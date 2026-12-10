@@ -249,3 +249,43 @@ def setup_nowcast_entry(hass):
     yield _setup
     for p in started:
         p.stop()
+
+
+@pytest.fixture
+def setup_kikikuru_entry(hass, setup_nowcast_entry):
+    """大分市（4420100）を、キキクルの偽の気象庁で立ち上げる（座標はナウキャストのオプションの大分市役所付近）。
+
+    返す kfake の land・flood・river などを書き換え、kfake.base を進めてから
+    entry.runtime_data.kikikuru.async_refresh() を呼ぶと、次の basetime として読まれる。
+    """
+    import datetime as dt
+    from unittest.mock import patch
+
+    from kikikuru_fake import KikikuruFake
+
+    kfake = KikikuruFake()
+    jst = dt.timezone(dt.timedelta(hours=9))
+    m = "custom_components.jma_weather.coordinator."
+
+    async def k_json(self, url):
+        return await kfake.json(url)
+
+    async def k_tile(self, url):
+        return await kfake.tile(url)
+
+    patches = [
+        patch(m + "JmaKikikuruCoordinator._fetch_json", k_json),
+        patch(m + "JmaKikikuruCoordinator._fetch_tile", k_tile),
+        patch(m + "JmaKikikuruCoordinator._now",
+              lambda self: kfake.base.astimezone(jst) + dt.timedelta(minutes=3)),
+    ]
+
+    async def _setup(options=None):
+        for p in patches:
+            p.start()
+        entry, _ = await setup_nowcast_entry(options)
+        return entry, kfake
+
+    yield _setup
+    for p in patches:
+        p.stop()
