@@ -11,8 +11,8 @@ from homeassistant.config_entries import (
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
-    LocationSelector, LocationSelectorConfig, SelectSelector, SelectSelectorConfig,
-    SelectSelectorMode,
+    LocationSelector, LocationSelectorConfig, NumberSelector, NumberSelectorConfig,
+    NumberSelectorMode, SelectSelector, SelectSelectorConfig, SelectSelectorMode,
 )
 
 from .amedas_parse import default_station, resolve_station, station_choices, station_latlon
@@ -20,7 +20,8 @@ from .area import fetch_area, list_municipalities, list_offices, resolve_class10
 from .const import (
     AMEDAS_AUTO, AMEDAS_TABLE_URL, CONF_AMEDAS_STATION, FORECAST_AREA_URL,
     CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_LATITUDE, CONF_LONGITUDE,
-    CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD,
+    CONF_KIKIKURU_RADIUS, CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD,
+    DEFAULT_KIKIKURU_RADIUS,
     CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
     WARNING_FEED_URL,
 )
@@ -186,6 +187,8 @@ class JmaOptionsFlow(OptionsFlow):
                 CONF_NOWCAST_CUSTOM: custom,
                 CONF_NOWCAST_THRESHOLD: user_input.get(
                     CONF_NOWCAST_THRESHOLD, opts.get(CONF_NOWCAST_THRESHOLD, "1")),
+                CONF_KIKIKURU_RADIUS: float(user_input.get(
+                    CONF_KIKIKURU_RADIUS, opts.get(CONF_KIKIKURU_RADIUS, DEFAULT_KIKIKURU_RADIUS))),
             }
             loc = user_input.get(CONF_NOWCAST_LOCATION) or opts.get(CONF_NOWCAST_LOCATION)
             if custom and loc:
@@ -210,4 +213,8 @@ class JmaOptionsFlow(OptionsFlow):
         fields[vol.Optional(CONF_NOWCAST_THRESHOLD, default=opts.get(CONF_NOWCAST_THRESHOLD, "1"))] = (
             SelectSelector(SelectSelectorConfig(
                 options=["1", "0"], translation_key="rain_threshold", mode=SelectSelectorMode.LIST)))
+        fields[vol.Optional(CONF_KIKIKURU_RADIUS, default=float(
+            opts.get(CONF_KIKIKURU_RADIUS, DEFAULT_KIKIKURU_RADIUS)))] = NumberSelector(
+            NumberSelectorConfig(min=0.5, max=10, step=0.5, unit_of_measurement="km",
+                                 mode=NumberSelectorMode.BOX))
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))

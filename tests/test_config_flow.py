@@ -138,7 +138,8 @@ async def test_options_save_keeps_scan_interval(hass):
         await hass.async_block_till_done()
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert dict(entry.options) == {"scan_interval": 900, "amedas_station": "83216",
-                                  "nowcast_custom_location": False, "nowcast_rain_threshold": "1"}
+                                  "nowcast_custom_location": False, "nowcast_rain_threshold": "1",
+                                  "kikikuru_radius_km": 2.0}
 
 
 async def test_options_without_tables(hass):
@@ -152,7 +153,8 @@ async def test_options_without_tables(hass):
         )
         await hass.async_block_till_done()
     assert dict(entry.options) == {"scan_interval": 600, "amedas_station": "83051",
-                                  "nowcast_custom_location": False, "nowcast_rain_threshold": "1"}
+                                  "nowcast_custom_location": False, "nowcast_rain_threshold": "1",
+                                  "kikikuru_radius_km": 2.0}
 
 
 def _key(result, name):
@@ -222,3 +224,34 @@ async def test_options_without_tables_hides_location(hass):
     names = {str(k) for k in result["data_schema"].schema}
     assert "nowcast_location" not in names and "nowcast_custom_location" not in names
     assert "nowcast_rain_threshold" in names
+
+
+async def test_options_radius_saved(hass):
+    entry = _options_entry(hass, {"scan_interval": 900})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {
+            "scan_interval": 900, "kikikuru_radius_km": 3.5})
+        await hass.async_block_till_done()
+    assert entry.options["kikikuru_radius_km"] == 3.5
+
+
+async def test_options_radius_default(hass):
+    entry = _options_entry(hass)
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _key(result, "kikikuru_radius_km").default() == 2.0
+    entry2 = _options_entry(hass, {"kikikuru_radius_km": 5.0})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fail_fetch):
+        result = await hass.config_entries.options.async_init(entry2.entry_id)
+    assert _key(result, "kikikuru_radius_km").default() == 5.0
+
+
+async def test_options_radius_kept(hass):
+    entry = _options_entry(hass, {"scan_interval": 900, "kikikuru_radius_km": 4.0})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        flow_id = result["flow_id"]
+        result = await hass.config_entries.options.async_configure(flow_id, {"scan_interval": 900})
+        await hass.async_block_till_done()
+    assert entry.options["kikikuru_radius_km"] == 4.0
