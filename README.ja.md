@@ -10,7 +10,7 @@
 
 公式の防災情報XML（R06 集約通報 VPWS50）をポーリングし、地点ごとに「発表中の件数」を表す集約センサーと、現象ごと（雷・大雨・洪水…）の `binary_sensor` を提供します。
 
-> **ステータス：0.7.0（警報・注意報＋防災気象情報＋天気予報＋アメダス＋ナウキャスト＋キキクル＋イベント）。** ほかの気象庁の情報は下記ロードマップ参照。
+> **ステータス：0.8.0（警報・注意報＋防災気象情報＋天気予報＋アメダス＋ナウキャスト＋キキクル＋文章の気象情報＋イベント）。** ほかの気象庁の情報は下記ロードマップ参照。
 
 ## 特長
 
@@ -307,6 +307,43 @@ automation:
 
 > 色と段階は気象庁の凡例と地図の設定に合わせています。公開の時点では、実際に危険度が出ている地図ではまだ確かめていません（12 月で大雨が無いため）。
 
+
+## 文章の気象情報（0.8.0）
+
+気象台が文章で出す情報です。県と地方の気象解説情報（大雨や荒天の前などに出る解説）、県の気象防災速報（線状降水帯の直前予測など）、潮位の情報を扱います。
+
+| エンティティ | 備考 |
+|---|---|
+| `sensor.jma_weather_<class20>_info_pref` | 県の最新の気象解説情報の表題。24 時間以内に出ていなければ `なし` |
+| `sensor.jma_weather_<class20>_info_region` | 地方（九州北部地方など）の同じもの |
+| `binary_sensor.jma_weather_<class20>_senjo` | 線状降水帯の報が地点の一次細分区域に出ていて、有効（3 時間）な間 `on` |
+
+センサーの属性: `headline`・`tags`（`大雨`・`落雷` など）・`areas`・`report_datetime`・`info_type`・`serial`・`event_id`・`summary`（概況）・`advice`（防災事項）・`notes`（補足事項）・`last_issue`（「本号限り」なら true）。二値センサーは `headline`・`report_datetime`・`kind`・`until`。
+
+### `jma_weather_text` — 新しい報
+
+新しい報ごとに 1 回流します。キー: `class20_code`・`area_name`・`kind`（`pref` / `region` / `sokuho` / `tide`）・`title`・`headline`・`tags`・`areas`・`info_type`・`serial`・`event_id`・`report_datetime`。`sokuho` には `targets_location`（地点の一次細分区域が対象に入るか）も付きます。起動したときに一覧にすでにある報と、取得に失敗した直後には流しません。
+
+地方の報は、その地方の**すべての地点**で流れます。1 回だけ通知したいときは `class20_code` で絞ってください。
+
+```yaml
+automation:
+  - alias: 大雨の気象解説情報
+    trigger:
+      - platform: event
+        event_type: jma_weather_text
+        event_data:
+          class20_code: "1310100"
+    condition:
+      - "{{ '大雨' in trigger.event.data.tags }}"
+    action:
+      - service: notify.mobile_app
+        data:
+          message: "{{ trigger.event.data.title }}: {{ trigger.event.data.headline }}"
+```
+
+記録的短時間大雨（`kirokuame`）は、旧形式の府県気象情報に加えて、新しい形式の気象防災速報からも読みます。
+
 ## 複数地点
 
 統合を地点ごとに複数追加します（1 エントリー = 1 地点）。同一府県内の別地点も独立エントリーとして登録でき、エンティティ・デバイスは衝突しません（市町村コードで一意化）。
@@ -332,7 +369,7 @@ automation:
 
 ## ロードマップ
 
-- 文章の気象情報、台風・火山の情報
+- 台風・火山の情報
 
 ## 開発
 

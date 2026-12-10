@@ -10,7 +10,7 @@ A [Home Assistant](https://www.home-assistant.io/) custom integration that expos
 
 It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and creates, per location, an aggregate sensor (number of active warnings) plus one `binary_sensor` per phenomenon (thunderstorm, heavy rain, flood, …).
 
-> **Status: 0.7.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + events).** More JMA products are on the roadmap below.
+> **Status: 0.8.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + text weather information + events).** More JMA products are on the roadmap below.
 
 ## Features
 
@@ -307,6 +307,43 @@ automation:
 
 > The colours and levels follow JMA's legend and map configuration. As of release they have not yet been seen with real risk on the map (no heavy rain in December).
 
+
+## Text weather information (0.8.0)
+
+The weather offices' text reports: the prefecture's and the region's 気象解説情報 (weather commentary, issued ahead of heavy rain, storms and the like), the prefecture's 気象防災速報 (e.g. a linear rainband expected within three hours) and tide reports.
+
+| Entity | Notes |
+|---|---|
+| `sensor.jma_weather_<class20>_info_pref` | Title of the latest prefecture commentary; `なし` when none was issued in the last 24 hours |
+| `sensor.jma_weather_<class20>_info_region` | Same for the region (e.g. 九州北部地方) |
+| `binary_sensor.jma_weather_<class20>_senjo` | `on` while a linear rainband (線状降水帯) report covers the location's forecast area and is still valid (three hours) |
+
+Sensor attributes: `headline`, `tags` (e.g. `大雨`, `落雷`), `areas`, `report_datetime`, `info_type`, `serial`, `event_id`, `summary` (概況), `advice` (防災事項), `notes` (補足事項), `last_issue` (true when the report says it is the last one). The binary sensor has `headline`, `report_datetime`, `kind`, `until`.
+
+### `jma_weather_text` — a new report
+
+Fired once for each new report. Keys: `class20_code`, `area_name`, `kind` (`pref` / `region` / `sokuho` / `tide`), `title`, `headline`, `tags`, `areas`, `info_type`, `serial`, `event_id`, `report_datetime`; `sokuho` also has `targets_location` (whether the location's forecast area is covered). Not fired for the reports already listed at startup, or right after a failed fetch.
+
+A regional report is fired for **every** location in that region, so filter by `class20_code` to be notified once:
+
+```yaml
+automation:
+  - alias: Heavy rain commentary
+    trigger:
+      - platform: event
+        event_type: jma_weather_text
+        event_data:
+          class20_code: "1310100"
+    condition:
+      - "{{ '大雨' in trigger.event.data.tags }}"
+    action:
+      - service: notify.mobile_app
+        data:
+          message: "{{ trigger.event.data.title }}: {{ trigger.event.data.headline }}"
+```
+
+Record short-time heavy rain (`kirokuame`) is now also read from the new 気象防災速報 format, in addition to the old 府県気象情報.
+
 ## Multiple locations
 
 Add the integration once per location (1 config entry = 1 location). Locations in the same prefecture register as independent entries; entities and devices never collide (keyed by municipality code).
@@ -332,7 +369,7 @@ Data: Japan Meteorological Agency disaster-prevention information (`https://www.
 
 ## Roadmap
 
-- Text weather information, typhoon and volcano information
+- Typhoon and volcano information
 
 ## Development
 
