@@ -487,6 +487,7 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
 _RAIN_RANGE = {v: r for _, (v, r) in RAIN_COLORS}
 _RAIN_RANGE[0.0] = "0"
+_UNKNOWN_COLOUR = object()  # the pixel had a colour not in the table
 # element -> (zoom, colour table, nd layer)
 _NC_LAYERS = {
     "hrpns": (10, RAIN_COLORS, "hrpns_nd"),
@@ -579,7 +580,7 @@ class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._source = f"amedas:{table[st].get('kjName', st)}"
 
     async def _pixel(self, element: str, base: str, valid: str) -> Any:
-        """タイルの地点の画素を段階にする。404 は None を返す（例外は投げる）。"""
+        """タイルの地点の画素を段階にする。404 は None、表に無い色は _UNKNOWN_COLOUR（例外は投げる）。"""
         z, table, _ = _NC_LAYERS[element]
         x, y, px, py = tile_pixel(self._location[0], self._location[1], z)
         url = NOWCAST_TILE_URL.format(base=base, valid=valid, element=element, z=z, x=x, y=y)
@@ -591,7 +592,7 @@ class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if value is None and rgba[:3] not in self._warned_colors:
             self._warned_colors.add(rgba[:3])
             _LOGGER.warning("Unknown nowcast colour %s in %s", rgba, element)
-        return value
+        return _UNKNOWN_COLOUR if value is None else value
 
     async def _nd(self, element: str, base: str) -> bool:
         """いまのタイルの地点が観測の欠けか。"""
@@ -604,11 +605,16 @@ class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         rgba = await self.hass.async_add_executor_job(_read_pixel, png, px, py)
         return rgba[3] != 0
 
+    @staticmethod
+    def _missing(basetime: dt.datetime) -> dict[str, Any]:
+        """欠け・古いときの形（値は全部 None）。"""
+        return {"basetime": basetime, "now": None, "max": None, "max_at": None,
+                "start_in": None, "any": None, "complete": False, "missing": True}
+
     async def _element(self, element: str, base: str, valids: list[str], threshold: float) -> dict:
         """1 つの要素のいまと予測を読んで要約する。いまのタイルが無ければ例外。"""
         bt = parse_time(base)
-        out: dict[str, Any] = {"basetime": bt, "now": None, "max": None, "max_at": None,
-                               "start_in": None, "any": None, "complete": False, "missing": True}
+        out = self._missing(bt)
         if self._now() - bt > timedelta(minutes=NOWCAST_MAX_AGE_MINUTES):
             return out
         if await self._nd(element, base):
@@ -623,6 +629,10 @@ class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 val = None
             if i == 0 and val is None:
                 raise UpdateFailed(f"nowcast {element} tile for now is missing")
+            if val is _UNKNOWN_COLOUR:
+                if i == 0:
+                    return out  # cannot tell what is happening now: unknown, not a failure
+                val = None
             values.append((parse_time(v), val))
         rain = element == "hrpns"
         nums = [(t, (v[0] if rain else v) if v is not None else None) for t, v in values]
@@ -659,6 +669,11 @@ class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 self._prev_base[key] = tt[0]
             except Exception as err:  # noqa: BLE001
                 _LOGGER.debug("nowcast %s failed: %s", element, err)
+        for key in ("rain", "thunder", "tornado"):
+            el = result.get(key)
+            if el and not el["missing"] and self._now() - el["basetime"] > timedelta(
+                    minutes=NOWCAST_MAX_AGE_MINUTES):
+                result[key] = self._missing(el["basetime"])
         emit = not self._first and not self._failed
         self._events(result, emit)
         self._prev = {k: result.get(k) for k in ("rain", "thunder", "tornado")}

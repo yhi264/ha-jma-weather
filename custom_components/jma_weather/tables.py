@@ -29,26 +29,31 @@ async def async_get_table(
 
 
 TILE_TTL = 600.0
+TILE_MISSING_TTL = 60.0  # 404 is kept briefly: the time lists may appear before the tiles
+
+
+def _ttl(data: bytes | None) -> float:
+    return TILE_TTL if data is not None else TILE_MISSING_TTL
 
 
 async def async_get_tile(
     hass: HomeAssistant, url: str, fetch: Callable[[str], Awaitable[bytes | None]]
 ) -> bytes | None:
-    """url のタイルを返す。10 分は手元に置き、地点をまたいで 1 回だけ引く。None（404）も置く。"""
+    """url のタイルを返す。10 分は手元に置き、地点をまたいで 1 回だけ引く。None（404）は 1 分だけ置く。"""
     store = hass.data.setdefault(DOMAIN, {}).setdefault("tiles", {})
     locks = hass.data[DOMAIN].setdefault("tile_locks", {})
     now = time.monotonic()
     hit = store.get(url)
-    if hit is not None and now - hit[1] < TILE_TTL:
+    if hit is not None and now - hit[1] < _ttl(hit[0]):
         return hit[0]
     lock = locks.setdefault(url, asyncio.Lock())
     async with lock:
         now = time.monotonic()
         hit = store.get(url)
-        if hit is not None and now - hit[1] < TILE_TTL:
+        if hit is not None and now - hit[1] < _ttl(hit[0]):
             return hit[0]
         data = await fetch(url)
-        for old in [u for u, (_, t) in store.items() if now - t >= TILE_TTL]:
+        for old in [u for u, (d, t) in store.items() if now - t >= _ttl(d)]:
             store.pop(old, None)
             locks.pop(old, None)
         store[url] = (data, now)
