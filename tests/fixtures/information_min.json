@@ -1,0 +1,523 @@
+[
+ {
+  "controlTitle": "府県気象解説情報",
+  "datetime": "2026-12-04T20:02:49Z",
+  "editorialOffice": "大分地方気象台",
+  "publishingOffice": "大分地方気象台",
+  "headTitle": "大分県気象解説情報（落雷・突風）",
+  "reportDatetime": "2026-12-05T05:02:00+09:00",
+  "validDatetime": null,
+  "eventId": "FJPFB260032",
+  "infoType": "発表",
+  "serial": "1",
+  "areaType": "offices",
+  "areaCode": "440000",
+  "areaCodes": [
+   "440000"
+  ],
+  "jsonName": "20261204200250_0_VPFJ51_440000",
+  "header": "VPFJ51",
+  "valid": "2026-12-11T20:02:00+00:00",
+  "validMap": "2026-12-05T22:02:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-05T05:02:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "落雷 突風"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "中部",
+    "code": "440010"
+   },
+   {
+    "name": "北部",
+    "code": "440020"
+   },
+   {
+    "name": "西部",
+    "code": "440030"
+   },
+   {
+    "name": "南部",
+    "code": "440040"
+   }
+  ],
+  "mapValidOut": true
+ },
+ {
+  "controlTitle": "府県気象解説情報",
+  "datetime": "2026-12-05T07:24:28Z",
+  "editorialOffice": "大分地方気象台",
+  "publishingOffice": "大分地方気象台",
+  "headTitle": "大分県気象解説情報（大雨・落雷・突風）",
+  "reportDatetime": "2026-12-05T16:24:00+09:00",
+  "validDatetime": null,
+  "eventId": "FJPFB260032",
+  "infoType": "発表",
+  "serial": "2",
+  "areaType": "offices",
+  "areaCode": "440000",
+  "areaCodes": [
+   "440000"
+  ],
+  "jsonName": "20261205072428_0_VPFJ51_440000",
+  "header": "VPFJ51",
+  "valid": "2026-12-12T07:24:00+00:00",
+  "validMap": "2026-12-06T09:24:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-05T16:24:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "大雨 落雷 突風"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "中部",
+    "code": "440010"
+   },
+   {
+    "name": "北部",
+    "code": "440020"
+   },
+   {
+    "name": "西部",
+    "code": "440030"
+   },
+   {
+    "name": "南部",
+    "code": "440040"
+   }
+  ],
+  "mapValidOut": true
+ },
+ {
+  "controlTitle": "府県気象解説情報",
+  "datetime": "2026-12-05T20:37:24Z",
+  "editorialOffice": "大分地方気象台",
+  "publishingOffice": "大分地方気象台",
+  "headTitle": "大分県気象解説情報（大雨・落雷・突風）",
+  "reportDatetime": "2026-12-06T05:33:00+09:00",
+  "validDatetime": null,
+  "eventId": "FJPFB260032",
+  "infoType": "発表",
+  "serial": "3",
+  "areaType": "offices",
+  "areaCode": "440000",
+  "areaCodes": [
+   "440000"
+  ],
+  "jsonName": "20261205203725_0_VPFJ51_440000",
+  "header": "VPFJ51",
+  "valid": "2026-12-12T20:33:00+00:00",
+  "validMap": "2026-12-06T22:33:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-06T05:33:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "大雨 落雷 突風"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "中部",
+    "code": "440010"
+   },
+   {
+    "name": "北部",
+    "code": "440020"
+   },
+   {
+    "name": "西部",
+    "code": "440030"
+   },
+   {
+    "name": "南部",
+    "code": "440040"
+   }
+  ],
+  "mapValidOut": true
+ },
+ {
+  "controlTitle": "府県気象防災速報",
+  "datetime": "2026-12-05T22:19:06Z",
+  "editorialOffice": "大分地方気象台",
+  "publishingOffice": "気象庁",
+  "headTitle": "大分県気象防災速報（線状降水帯直前予測）",
+  "reportDatetime": "2026-12-06T07:19:00+09:00",
+  "validDatetime": null,
+  "eventId": "YJPFB202612060719_202612060719",
+  "infoType": "発表",
+  "serial": "1",
+  "areaType": "offices",
+  "areaCode": "440000",
+  "areaCodes": [
+   "440000"
+  ],
+  "jsonName": "20261205221908_0_VPBS50_440000",
+  "header": "VPBS50",
+  "valid": "2026-12-12T22:19:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-06T07:19:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "線状降水帯直前"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "北部",
+    "code": "440020"
+   }
+  ],
+  "senjouChokuzen": [
+   {
+    "time": "2026-12-06T07:10:00+09:00",
+    "validTime": "2026-12-06T01:10:00Z",
+    "class10Code": "440020",
+    "validOut": true
+   }
+  ]
+ },
+ {
+  "controlTitle": "府県気象防災速報",
+  "datetime": "2026-12-05T22:28:59Z",
+  "editorialOffice": "大分地方気象台",
+  "publishingOffice": "気象庁",
+  "headTitle": "大分県気象防災速報（線状降水帯直前予測）",
+  "reportDatetime": "2026-12-06T07:28:00+09:00",
+  "validDatetime": null,
+  "eventId": "YJPFB202612060719_202612060728",
+  "infoType": "発表",
+  "serial": "2",
+  "areaType": "offices",
+  "areaCode": "440000",
+  "areaCodes": [
+   "440000"
+  ],
+  "jsonName": "20261205222900_0_VPBS50_440000",
+  "header": "VPBS50",
+  "valid": "2026-12-12T22:28:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-06T07:28:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "線状降水帯直前"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "北部",
+    "code": "440020"
+   },
+   {
+    "name": "西部",
+    "code": "440030"
+   }
+  ],
+  "senjouChokuzen": [
+   {
+    "time": "2026-12-06T07:10:00+09:00",
+    "validTime": "2026-12-06T01:10:00Z",
+    "class10Code": "440020",
+    "validOut": true
+   },
+   {
+    "time": "2026-12-06T07:20:00+09:00",
+    "validTime": "2026-12-06T01:20:00Z",
+    "class10Code": "440030",
+    "validOut": true
+   }
+  ]
+ },
+ {
+  "controlTitle": "地方気象解説情報",
+  "datetime": "2026-12-04T19:51:45Z",
+  "editorialOffice": "福岡管区気象台",
+  "publishingOffice": "福岡管区気象台",
+  "headTitle": "九州北部地方（山口県を含む）気象解説情報（落雷・突風）",
+  "reportDatetime": "2026-12-05T04:51:00+09:00",
+  "validDatetime": null,
+  "eventId": "CJPFK260047",
+  "infoType": "発表",
+  "serial": "1",
+  "areaType": "centers",
+  "areaCode": "010900",
+  "areaCodes": [
+   "010900"
+  ],
+  "jsonName": "20261204195145_0_VPCJ51_010900",
+  "header": "VPCJ51",
+  "valid": "2026-12-11T19:51:00+00:00",
+  "validMap": "2026-12-05T21:51:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-05T04:51:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "落雷 突風"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "九州北部地方（山口県を含む）",
+    "code": "010900"
+   }
+  ],
+  "mapValidOut": true
+ },
+ {
+  "controlTitle": "地方気象解説情報",
+  "datetime": "2026-12-05T07:00:14Z",
+  "editorialOffice": "福岡管区気象台",
+  "publishingOffice": "福岡管区気象台",
+  "headTitle": "九州北部地方（山口県を含む）気象解説情報（大雨・落雷・突風）",
+  "reportDatetime": "2026-12-05T16:00:00+09:00",
+  "validDatetime": null,
+  "eventId": "CJPFK260047",
+  "infoType": "発表",
+  "serial": "2",
+  "areaType": "centers",
+  "areaCode": "010900",
+  "areaCodes": [
+   "010900"
+  ],
+  "jsonName": "20261205070015_0_VPCJ51_010900",
+  "header": "VPCJ51",
+  "valid": "2026-12-12T07:00:00+00:00",
+  "validMap": "2026-12-06T09:00:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-05T16:00:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "大雨 落雷 突風"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "九州北部地方（山口県を含む）",
+    "code": "010900"
+   }
+  ],
+  "mapValidOut": true
+ },
+ {
+  "controlTitle": "地方気象解説情報",
+  "datetime": "2026-12-05T20:30:46Z",
+  "editorialOffice": "福岡管区気象台",
+  "publishingOffice": "福岡管区気象台",
+  "headTitle": "九州北部地方（山口県を含む）気象解説情報（大雨・落雷・突風）",
+  "reportDatetime": "2026-12-06T05:30:00+09:00",
+  "validDatetime": null,
+  "eventId": "CJPFK260047",
+  "infoType": "発表",
+  "serial": "3",
+  "areaType": "centers",
+  "areaCode": "010900",
+  "areaCodes": [
+   "010900"
+  ],
+  "jsonName": "20261205203047_0_VPCJ51_010900",
+  "header": "VPCJ51",
+  "valid": "2026-12-12T20:30:00+00:00",
+  "validMap": "2026-12-06T22:30:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-06T05:30:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "大雨 落雷 突風"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "九州北部地方（山口県を含む）",
+    "code": "010900"
+   }
+  ],
+  "mapValidOut": true
+ },
+ {
+  "controlTitle": "府県気象解説情報（潮位）",
+  "datetime": "2026-12-04T02:11:39Z",
+  "editorialOffice": "高松地方気象台",
+  "publishingOffice": "高松地方気象台",
+  "headTitle": "香川県気象解説情報（大潮）",
+  "reportDatetime": "2026-12-04T11:11:00+09:00",
+  "validDatetime": null,
+  "eventId": "FJPMT260013",
+  "infoType": "発表",
+  "serial": "1",
+  "areaType": "offices",
+  "areaCode": "370000",
+  "areaCodes": [
+   "370000"
+  ],
+  "jsonName": "20261204021140_0_VMCJ55_370000",
+  "header": "VMCJ55",
+  "valid": "2026-12-19T02:11:00+00:00",
+  "validMap": "2026-12-14T02:11:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-04T11:11:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "大潮"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "香川県",
+    "code": "370000"
+   }
+  ]
+ },
+ {
+  "controlTitle": "地方気象解説情報",
+  "datetime": "2026-12-04T06:55:15Z",
+  "editorialOffice": "新潟地方気象台",
+  "publishingOffice": "新潟地方気象台",
+  "headTitle": "北陸地方気象解説情報（大雨）",
+  "reportDatetime": "2026-12-04T15:55:00+09:00",
+  "validDatetime": null,
+  "eventId": "CJPNI260033",
+  "infoType": "発表",
+  "serial": "1",
+  "areaType": "centers",
+  "areaCode": "010500",
+  "areaCodes": [
+   "010500"
+  ],
+  "jsonName": "20261204065516_0_VPCJ51_010500",
+  "header": "VPCJ51",
+  "valid": "2026-12-11T06:55:00+00:00",
+  "validMap": "2026-12-05T08:55:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-04T15:55:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "大雨"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "北陸地方",
+    "code": "010500"
+   }
+  ],
+  "mapValidOut": true
+ },
+ {
+  "controlTitle": "全般気象解説情報",
+  "datetime": "2026-12-04T07:50:08Z",
+  "editorialOffice": "気象庁本庁",
+  "publishingOffice": "気象庁",
+  "headTitle": "全般気象解説情報（大雨）",
+  "reportDatetime": "2026-12-04T16:50:00+09:00",
+  "validDatetime": null,
+  "eventId": "ZJPTK260072",
+  "infoType": "発表",
+  "serial": "1",
+  "areaType": "japan",
+  "areaCode": "010000",
+  "areaCodes": [
+   "010000"
+  ],
+  "jsonName": "20261204075008_0_VPZJ51_010000",
+  "header": "VPZJ51",
+  "valid": "2026-12-11T07:50:00+00:00",
+  "validMap": "2026-12-05T09:50:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-04T16:50:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "大雨"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "全国",
+    "code": "010000"
+   }
+  ],
+  "mapValidOut": true
+ },
+ {
+  "areaType": "offices",
+  "header": "Jfuken",
+  "areaCode": "400000",
+  "areaCodes": [
+   "400000"
+  ],
+  "dataType": "pdf",
+  "pdfName": "20261205225501_0_Z__J_400000_20261205225300_MET_INF_Jfuken_NJ001n00_image.pdf",
+  "valid": "2026-12-12T22:53:00Z",
+  "validMap": "2026-12-07T00:53:00Z",
+  "pdfKbSize": 500,
+  "filename": "20261205225501_0_Z__J_400000_20261205225300_MET_INF_Jfuken_NJ001n00_image.pdf",
+  "infoType": "発表",
+  "teiseiNum": 0,
+  "headTitle": "福岡県気象解説情報 第１号（図）PDF形式500KB",
+  "serial": 1,
+  "reportDatetime": "2026-12-05T22:53:00Z",
+  "mapValidOut": true
+ },
+ {
+  "controlTitle": "府県気象解説情報",
+  "datetime": "2026-12-04T20:00:09Z",
+  "editorialOffice": "福岡管区気象台",
+  "publishingOffice": "福岡管区気象台",
+  "headTitle": "福岡県気象解説情報（落雷・突風）",
+  "reportDatetime": "2026-12-05T05:00:00+09:00",
+  "validDatetime": null,
+  "eventId": "FJPFK260027",
+  "infoType": "発表",
+  "serial": "1",
+  "areaType": "offices",
+  "areaCode": "400000",
+  "areaCodes": [
+   "400000"
+  ],
+  "jsonName": "20261204200009_0_VPFJ51_400000",
+  "header": "VPFJ51",
+  "valid": "2026-12-11T20:00:00+00:00",
+  "validMap": "2026-12-05T22:00:00+00:00",
+  "dataType": "xml",
+  "targetDatetime": "2026-12-05T05:00:00+09:00",
+  "infoTag": [
+   {
+    "name": "情報タグ",
+    "condition": "落雷 突風"
+   }
+  ],
+  "areaTag": [
+   {
+    "name": "福岡地方",
+    "code": "400010"
+   },
+   {
+    "name": "北九州地方",
+    "code": "400020"
+   },
+   {
+    "name": "筑豊地方",
+    "code": "400030"
+   },
+   {
+    "name": "筑後地方",
+    "code": "400040"
+   }
+  ],
+  "mapValidOut": true
+ }
+]

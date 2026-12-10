@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Report xmlns="http://xml.kishou.go.jp/jmaxml1/" xmlns:jmx_add="http://xml.kishou.go.jp/jmaxml1/addition1/" xmlns:jmx="http://xml.kishou.go.jp/jmaxml1/">
+<Control>
+<Title>府県気象解説情報</Title>
+<DateTime>2026-12-10T07:33:06Z</DateTime>
+<Status>通常</Status>
+<EditorialOffice>気象庁本庁</EditorialOffice>
+<PublishingOffice>気象庁</PublishingOffice>
+</Control>
+<Head xmlns="http://xml.kishou.go.jp/jmaxml1/informationBasis1/">
+<Title>東京都気象解説情報（落雷・突風）</Title>
+<ReportDateTime>2026-12-10T16:33:00+09:00</ReportDateTime>
+<TargetDateTime>2026-12-10T16:33:00+09:00</TargetDateTime>
+<EventID>FJPTK260046</EventID>
+<InfoType>発表</InfoType>
+<Serial>1</Serial>
+<InfoKind>気象解説情報</InfoKind>
+<InfoKindVersion>1.5_0</InfoKindVersion>
+<Headline>
+<Text>伊豆諸島南部では、１０日夜のはじめ頃から１１日朝にかけて、落雷や竜巻などの激しい突風、急な強い雨に注意してください。</Text>
+<Information type="情報タグ">
+<Item>
+<Kind>
+<Name>情報タグ</Name>
+<Condition>落雷 突風</Condition>
+</Kind>
+<Areas codeType="気象情報／府県予報区・細分区域等">
+<Area>
+<Name>東京地方</Name>
+<Code>130010</Code>
+</Area>
+<Area>
+<Name>伊豆諸島北部</Name>
+<Code>130020</Code>
+</Area>
+<Area>
+<Name>伊豆諸島南部</Name>
+<Code>130030</Code>
+</Area>
+<Area>
+<Name>小笠原諸島</Name>
+<Code>130040</Code>
+</Area>
+</Areas>
+</Item>
+</Information>
+</Headline>
+</Head>
+<Body xmlns="http://xml.kishou.go.jp/jmaxml1/body/meteorology1/" xmlns:jmx_eb="http://xml.kishou.go.jp/jmaxml1/elementBasis1/">
+<MeteorologicalInfos type="概況">
+<MeteorologicalInfo>
+<DateTime>2026-12-10T16:33:00+09:00</DateTime>
+<Item>
+<Kind>
+<Property>
+<Type>気象概況</Type>
+<Text type="本文">前線が南西諸島から日本の南を通り、日本の東にのびています。１０日夜までに日本の南の前線上に低気圧が発生し、１１日はじめにかけて伊豆諸島付近を通過する見込みです。前線や低気圧に向かって暖かく湿った空気が流れ込むため、伊豆諸島南部では１０日夜のはじめ頃から１１日朝にかけて、大気の状態が非常に不安定となるでしょう。
+
+</Text>
+</Property>
+</Kind>
+</Item>
+</MeteorologicalInfo>
+</MeteorologicalInfos>
+<MeteorologicalInfos type="防災事項">
+<MeteorologicalInfo>
+<DateTime>2026-12-10T16:33:00+09:00</DateTime>
+<Item>
+<Kind>
+<Property>
+<Type>防災事項</Type>
+<Text type="本文">伊豆諸島南部では、１０日夜のはじめ頃から１１日朝にかけて、落雷や竜巻などの激しい突風、急な強い雨に注意してください。発達した積乱雲の近づく兆しがある場合には、建物内に移動するなど安全確保に努めてください。</Text>
+</Property>
+</Kind>
+</Item>
+</MeteorologicalInfo>
+</MeteorologicalInfos>
+<MeteorologicalInfos type="付加情報">
+<MeteorologicalInfo>
+<DateTime>2026-12-10T16:33:00+09:00</DateTime>
+<Item>
+<Kind>
+<Property>
+<Type>補足事項</Type>
+<Text type="本文">今後発表する防災気象情報に留意してください。
+「東京都気象解説情報（落雷・突風）」は、本号限りです。
+</Text>
+</Property>
+</Kind>
+</Item>
+</MeteorologicalInfo>
+</MeteorologicalInfos>
+</Body>
+</Report>
