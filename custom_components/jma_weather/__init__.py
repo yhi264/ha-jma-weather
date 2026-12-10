@@ -16,7 +16,7 @@ from .const import (
 )
 from .coordinator import (
     JmaAmedasCoordinator, JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaKikikuruCoordinator,
-    JmaNowcastCoordinator,
+    JmaNowcastCoordinator, JmaTextCoordinator,
     JmaWarningCoordinator,
 )
 
@@ -33,6 +33,7 @@ class JmaRuntimeData:
     amedas: JmaAmedasCoordinator
     nowcast: JmaNowcastCoordinator
     kikikuru: JmaKikikuruCoordinator
+    text: JmaTextCoordinator
 
 
 type JmaConfigEntry = ConfigEntry[JmaRuntimeData]
@@ -114,9 +115,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     )
     await kikikuru.async_refresh()
 
+    # 文章の気象情報（地点ごと）。取得に失敗しても entry は止めない
+    text = JmaTextCoordinator(
+        hass,
+        session=session,
+        office_code=entry.data[CONF_OFFICE],
+        class10_code=entry.data.get(CONF_CLASS10, ""),
+        class20_code=entry.data[CONF_CLASS20],
+        area_name=entry.data.get(CONF_AREA_NAME, ""),
+    )
+    await text.async_refresh()
+
     entry.runtime_data = JmaRuntimeData(
         warning=warning, bosai=bosai, forecast=forecast, amedas=amedas, nowcast=nowcast,
-        kikikuru=kikikuru,
+        kikikuru=kikikuru, text=text,
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
@@ -136,6 +148,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool
                 hass.data[DOMAIN].pop("table_locks", None)
                 hass.data[DOMAIN].pop("tiles", None)
                 hass.data[DOMAIN].pop("tile_locks", None)
+                hass.data[DOMAIN].pop("fresh", None)
+                hass.data[DOMAIN].pop("fresh_locks", None)
     return unloaded
 
 

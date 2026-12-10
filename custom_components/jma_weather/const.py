@@ -171,3 +171,11 @@ CONF_KIKIKURU_RADIUS = "kikikuru_radius_km"
 DEFAULT_KIKIKURU_RADIUS = 2.0
 KIKIKURU_MAX_AGE_MINUTES = 30
 KIKIKURU_ZOOM = 10
+
+# --- Phase F: text weather information ---
+TEXT_INDEX_URL = "https://www.jma.go.jp/bosai/information/data/r8/information.json"
+TEXT_BODY_URL = "https://www.data.jma.go.jp/developer/xml/data/{name}.xml"
+TEXT_SCAN_INTERVAL = 300
+TEXT_INDEX_TTL = 60.0
+EVENT_TEXT = "jma_weather_text"
+TEXT_LATEST_HOURS = 24

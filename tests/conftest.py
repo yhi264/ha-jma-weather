@@ -34,7 +34,9 @@ def no_forecast_network():
         m + "JmaNowcastCoordinator._fetch_json", side_effect=_fail
     ), patch(m + "JmaNowcastCoordinator._fetch_tile", side_effect=_fail), patch(
         m + "JmaKikikuruCoordinator._fetch_json", side_effect=_fail
-    ), patch(m + "JmaKikikuruCoordinator._fetch_tile", side_effect=_fail):
+    ), patch(m + "JmaKikikuruCoordinator._fetch_tile", side_effect=_fail), patch(
+        m + "JmaTextCoordinator._fetch_json", side_effect=_fail
+    ), patch(m + "JmaTextCoordinator._fetch_text", side_effect=_fail):
         yield
 
 

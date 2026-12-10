@@ -25,6 +25,12 @@ from .const import (
     EVENT_AMEDAS,
     EVENT_NOWCAST,
     EVENT_KIKIKURU,
+    EVENT_TEXT,
+    TEXT_BODY_URL,
+    TEXT_INDEX_TTL,
+    TEXT_INDEX_URL,
+    TEXT_LATEST_HOURS,
+    TEXT_SCAN_INTERVAL,
     KIKIKURU_DATA_URL,
     KIKIKURU_MAX_AGE_MINUTES,
     KIKIKURU_SCAN_INTERVAL,
@@ -73,7 +79,9 @@ from .nowcast_parse import (
     rain_times, summarize, tile_pixel,
 )
 from .warning_r06 import parse_warnings_r06
-from .tables import async_get_table, async_get_tile
+from .area import AREA_URL
+from .tables import async_get_fresh, async_get_table, async_get_tile
+from .text_parse import center_of, latest_report, parse_text_xml, row_tags, select_rows, senjo_active
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -934,3 +942,126 @@ class JmaKikikuruCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         if element == "river":
             data["areas"] = list(self._result["river"]["areas"])
         self.hass.bus.async_fire(EVENT_KIKIKURU, data)
+
+
+class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """地点ごとの文章の気象情報（府県・地方の気象解説情報、府県気象防災速報、潮位）。新しい報で jma_weather_text を流す。"""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        session,
+        office_code: str,
+        class10_code: str,
+        class20_code: str,
+        area_name: str = "",
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"{DOMAIN}_text_{class20_code}",
+            update_interval=timedelta(seconds=TEXT_SCAN_INTERVAL),
+        )
+        self._session = session
+        self._office_code = office_code
+        self._class10_code = class10_code
+        self._class20_code = class20_code
+        self._area_name = area_name
+        self._center: str | None = None
+        self._center_known = False
+        self._seen: set[str] = set()
+        self._bodies: dict[str, dict] = {}
+        self._first = True
+        self._failed = False
+        self._index_ttl = TEXT_INDEX_TTL
+
+    def _now(self) -> dt.datetime:
+        return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
+
+    async def _fetch_json(self, url: str) -> Any:
+        async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+            resp.raise_for_status()
+            return await resp.json(content_type=None)
+
+    async def _fetch_text(self, url: str) -> str:
+        async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+            resp.raise_for_status()
+            return await resp.text()
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        try:
+            data = await self._update()
+        except Exception as err:  # noqa: BLE001
+            self._failed = True
+            raise UpdateFailed(f"JMA text info fetch failed: {err}") from err
+        self._failed = False
+        self._first = False
+        return data
+
+    async def _update(self) -> dict[str, Any]:
+        if not self._center_known:
+            area = await async_get_table(self.hass, AREA_URL, self._fetch_json)
+            self._center = center_of(area, self._office_code)
+            self._center_known = True
+        index = await async_get_fresh(self.hass, TEXT_INDEX_URL, self._fetch_json, self._index_ttl)
+        rows = select_rows(index if isinstance(index, list) else [], self._office_code, self._center)
+        emit = not self._first and not self._failed
+        names = {r["jsonName"] for r in rows if r.get("jsonName")}
+        for row in sorted(rows, key=lambda r: r.get("reportDatetime") or ""):
+            name = row.get("jsonName")
+            if not name or name in self._seen:
+                continue
+            try:
+                body = parse_text_xml(await self._fetch_text(TEXT_BODY_URL.format(name=name)))
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("text info body %s failed: %s", row.get("header"), err)
+                continue  # retried next time
+            self._bodies[name] = body
+            self._seen.add(name)
+            if emit:
+                self._fire(row, body)
+        # forget reports that left the index
+        self._seen &= names
+        self._bodies = {k: v for k, v in self._bodies.items() if k in names}
+        now = self._now()
+        data: dict[str, Any] = {}
+        for kind in ("pref", "region"):
+            row = latest_report(rows, kind, now, TEXT_LATEST_HOURS)
+            if row is None:
+                data[kind] = None
+                continue
+            body = self._bodies.get(row["jsonName"]) or {
+                "title": row.get("headTitle", ""), "headline": "", "tags": row_tags(row), "areas": [],
+                "report_datetime": row.get("reportDatetime", ""), "info_type": row.get("infoType", ""),
+                "serial": str(row.get("serial", "")), "event_id": row.get("eventId", ""),
+                "summary": "", "advice": "", "notes": "", "last_issue": False}
+            data[kind] = {**body, "row": row}
+        s = senjo_active(rows, self._class10_code, now)
+        if s is None:
+            data["senjo"] = {"active": False, "headline": None, "report_datetime": None, "kind": None, "until": None}
+        else:
+            body = self._bodies.get(s["row"].get("jsonName")) or {}
+            data["senjo"] = {"active": True, "headline": body.get("headline", ""),
+                             "report_datetime": s["row"].get("reportDatetime"),
+                             "kind": " ".join(row_tags(s["row"])), "until": s["until"]}
+        return data
+
+    def _fire(self, row: dict, body: dict) -> None:
+        payload = {
+            "class20_code": self._class20_code,
+            "area_name": self._area_name,
+            "kind": row["kind"],
+            "title": body.get("title") or row.get("headTitle", ""),
+            "headline": body.get("headline", ""),
+            "tags": list(body.get("tags") or row_tags(row)),
+            "areas": list(body.get("areas") or []),
+            "info_type": body.get("info_type") or row.get("infoType", ""),
+            "serial": body.get("serial") or str(row.get("serial", "")),
+            "event_id": body.get("event_id") or row.get("eventId", ""),
+            "report_datetime": body.get("report_datetime") or row.get("reportDatetime", ""),
+        }
+        if row["kind"] == "sokuho":
+            codes = {a.get("code") for a in row.get("areaTag") or []}
+            codes |= {c.get("class10Code") for c in row.get("senjouChokuzen") or []}
+            payload["targets_location"] = self._class10_code in codes
+        self.hass.bus.async_fire(EVENT_TEXT, payload)

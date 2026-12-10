@@ -58,3 +58,22 @@ async def async_get_tile(
             locks.pop(old, None)
         store[url] = (data, now)
         return data
+
+
+async def async_get_fresh(
+    hass: HomeAssistant, url: str, fetch: Callable[[str], Awaitable[Any]], ttl: float
+) -> Any:
+    """url の中身を ttl 秒だけ地点の間で共有する（一覧のように変わるもの）。失敗は置かない。"""
+    store = hass.data.setdefault(DOMAIN, {}).setdefault("fresh", {})
+    locks = hass.data[DOMAIN].setdefault("fresh_locks", {})
+    hit = store.get(url)
+    if hit is not None and time.monotonic() - hit[1] < ttl:
+        return hit[0]
+    lock = locks.setdefault(url, asyncio.Lock())
+    async with lock:
+        hit = store.get(url)
+        if hit is not None and time.monotonic() - hit[1] < ttl:
+            return hit[0]
+        data = await fetch(url)
+        store[url] = (data, time.monotonic())
+        return data

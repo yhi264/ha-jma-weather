@@ -98,3 +98,33 @@ async def test_tile_none_cached_briefly(hass):
     with patch("custom_components.jma_weather.tables.time.monotonic", return_value=1061.0):
         await async_get_tile(hass, "t", fetch)
     assert calls == ["t", "t"]
+
+
+async def test_fresh_shared_within_ttl(hass):
+    from custom_components.jma_weather.tables import async_get_fresh
+    calls = []
+
+    async def fetch(url):
+        calls.append(url)
+        return len(calls)
+
+    assert await async_get_fresh(hass, "u", fetch, 60.0) == 1
+    assert await async_get_fresh(hass, "u", fetch, 60.0) == 1
+    assert await async_get_fresh(hass, "u", fetch, 0.0) == 2
+    assert len(calls) == 2
+
+
+async def test_fresh_failure_not_stored(hass):
+    import pytest
+    from custom_components.jma_weather.tables import async_get_fresh
+
+    async def boom(url):
+        raise OSError("down")
+
+    with pytest.raises(OSError):
+        await async_get_fresh(hass, "v", boom, 60.0)
+
+    async def ok(url):
+        return "x"
+
+    assert await async_get_fresh(hass, "v", ok, 60.0) == "x"
