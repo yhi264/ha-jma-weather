@@ -10,7 +10,7 @@ A [Home Assistant](https://www.home-assistant.io/) custom integration that expos
 
 It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and creates, per location, an aggregate sensor (number of active warnings) plus one `binary_sensor` per phenomenon (thunderstorm, heavy rain, flood, …).
 
-> **Status: 0.5.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + events).** Precipitation nowcast and more are on the roadmap below.
+> **Status: 0.6.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + events).** More JMA products are on the roadmap below.
 
 ## Features
 
@@ -20,7 +20,7 @@ It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and
 - 🚨 Emergency Warning (特別警報) detection
 - 📍 Multiple locations (add the integration once per location)
 - 🔁 Robust against JMA's "no warning" placeholder quirk; auto-recovers from fetch failures
-- 🌐 Minimal dependencies — Home Assistant's built-in HTTP client + `defusedxml` (safe XML parsing)
+- 🌐 Minimal dependencies — Home Assistant's built-in HTTP client and Pillow + `defusedxml` (safe XML parsing)
 
 ## Installation
 
@@ -42,7 +42,7 @@ Settings → Devices & Services → **Add Integration** → **JMA Weather**. The
 
 1. **Forecast region** (prefecture / 府県予報区) — dropdown
 2. **Municipality** (市町村) — dropdown
-3. **Coordinates** — defaults to your Home Assistant home location; editable (saved for the Phase 2d precipitation nowcast)
+3. **Coordinates** — defaults to your Home Assistant home location (kept for compatibility; the nowcast location is set in the options, see below)
 
 Options (changeable later): **update interval** in seconds (default `300` = 5 min, minimum `60`). Note: the warning data source is a single nationwide document shared by one coordinator across all locations, so the warning poll interval is taken from the first-configured location; the per-location disaster-info poll honors each location's interval.
 
@@ -219,6 +219,52 @@ automation:
           message: "It is above 35 °C."
 ```
 
+## Nowcast (0.6.0)
+
+JMA's high-resolution precipitation nowcast, thunder nowcast and tornado nowcast at one point per location: now and up to one hour ahead (rain every 5 minutes, thunder and tornado every 10 minutes). The values are read from JMA's map tiles, so each value is the **lower bound of a class** (e.g. `5` means 5–10 mm/h), not an exact amount.
+
+**Location.** By default the nowcast is read at the location's AMeDAS station. To use another point (your home, for instance), turn on **Choose the nowcast location myself** in the integration's options and pick the point on the map. The coordinates stay in Home Assistant and are not shown in entity attributes.
+
+**Rain threshold.** In the options, choose whether rain starts at **1 mm/h or more** (default) or **includes light rain** (under 1 mm/h).
+
+| Entity (`sensor.jma_weather_<class20>_nc_…`) | Default | Notes |
+|---|---|---|
+| `rain_now` | on | mm/h, lower bound of the class (`0.1` = under 1, `0` = none); attribute `range` |
+| `rain_max_1h` | on | Highest class now or within the hour; attributes `range`, `at` |
+| `rain_start_in` | on | Minutes until rain at or above the threshold (`0` = raining now; `unknown` = none within the hour) |
+| `thunder_now`, `thunder_max_1h` | on | Thunder activity 0–4; `at` on the max |
+| `tornado_now` | off | Tornado probability 0–2 |
+| `tornado_max_1h` | on | Tornado probability 0–2 within the hour; attribute `at` |
+| `binary_sensor.jma_weather_<class20>_nc_rain_1h` | on | `on` when rain at or above the threshold is falling now or expected within the hour; attribute `start_in` |
+
+All have attributes `basetime` (JST) and `location_source` (`option` or `amedas:<station>`). Where the radar has no data, or the data is more than 30 minutes old, the values are `unknown` rather than 0.
+
+### `jma_weather_nowcast` — something is coming within the hour
+
+| `kind` | When | Extra keys |
+|---|---|---|
+| `rain_approaching` | Not raining now, and rain at or above the threshold is newly expected | `minutes`, `max_mm_h`, `max_range` |
+| `heavy_rain_approaching` | 20 mm/h or more now or within the hour | `minutes` (`0` = now), `max_mm_h`, `max_range` |
+| `thunder_approaching` | Thunder activity 2 or more now or within the hour | `level`, `minutes` |
+| `tornado_approaching` | Tornado probability 1 or more now or within the hour | `level`, `minutes` |
+
+Keys: `kind`, `class20_code`, `area_name`, `basetime`, plus the extra keys. Each kind fires once and is not repeated until the condition has been gone for 15 minutes, so a flickering forecast does not spam you. Not fired on the first fetch after startup, right after a failure, or when the data is missing or stale.
+
+```yaml
+automation:
+  - alias: Rain is coming
+    trigger:
+      - platform: event
+        event_type: jma_weather_nowcast
+        event_data:
+          class20_code: "1310100"
+          kind: rain_approaching
+    action:
+      - service: notify.mobile_app
+        data:
+          message: "Rain in about {{ trigger.event.data.minutes }} minutes."
+```
+
 ## Multiple locations
 
 Add the integration once per location (1 config entry = 1 location). Locations in the same prefecture register as independent entries; entities and devices never collide (keyed by municipality code).
@@ -244,7 +290,7 @@ Data: Japan Meteorological Agency disaster-prevention information (`https://www.
 
 ## Roadmap
 
-- **Phase 2d:** Precipitation nowcast — "rain starts/stops in N minutes" (tile sampling)
+- Flood and landslide risk maps (キキクル), text weather information, typhoon and volcano information
 
 ## Development
 
