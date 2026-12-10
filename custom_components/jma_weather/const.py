@@ -125,3 +125,17 @@ AMEDAS_SCAN_INTERVAL = 300  # 秒（観測は 10 分ごと）
 EVENT_AMEDAS = "jma_weather_amedas"
 CONF_AMEDAS_STATION = "amedas_station"
 AMEDAS_AUTO = "auto"
+
+# ナウキャスト（D、0.6.0）
+NOWCAST_TIMES_URL = "https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_{}.json"
+NOWCAST_TILE_URL = (
+    "https://www.jma.go.jp/bosai/jmatile/data/nowc/{base}/none/{valid}/surf/{element}/{z}/{x}/{y}.png"
+)
+NOWCAST_SCAN_INTERVAL = 300  # 秒（雨は 5 分、雷・竜巻は 10 分ごと）
+EVENT_NOWCAST = "jma_weather_nowcast"
+CONF_NOWCAST_CUSTOM = "nowcast_custom_location"
+CONF_NOWCAST_LOCATION = "nowcast_location"
+CONF_NOWCAST_THRESHOLD = "nowcast_rain_threshold"
+HEAVY_RAIN_MM_H = 20.0
+NOWCAST_GATE_MINUTES = 15
+NOWCAST_MAX_AGE_MINUTES = 30

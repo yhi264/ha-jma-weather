@@ -9,10 +9,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .const import (
-    AMEDAS_AUTO, CONF_AMEDAS_STATION, CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
+    AMEDAS_AUTO, CONF_AMEDAS_STATION, CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20,
+    CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD, CONF_OFFICE,
+    CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
 )
 from .coordinator import (
-    JmaAmedasCoordinator, JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaWarningCoordinator,
+    JmaAmedasCoordinator, JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaNowcastCoordinator,
+    JmaWarningCoordinator,
 )
 
 PLATFORMS: list[Platform] = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.WEATHER]
@@ -26,6 +29,7 @@ class JmaRuntimeData:
     bosai: JmaBosaiFeedCoordinator
     forecast: JmaForecastCoordinator
     amedas: JmaAmedasCoordinator
+    nowcast: JmaNowcastCoordinator
 
 
 type JmaConfigEntry = ConfigEntry[JmaRuntimeData]
@@ -81,8 +85,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     )
     await amedas.async_refresh()
 
+    # ナウキャスト（地点ごと）。取得に失敗しても entry は止めない
+    loc = entry.options.get(CONF_NOWCAST_LOCATION) if entry.options.get(CONF_NOWCAST_CUSTOM) else None
+    nowcast = JmaNowcastCoordinator(
+        hass,
+        session=session,
+        office_code=entry.data[CONF_OFFICE],
+        class10_code=entry.data.get(CONF_CLASS10, ""),
+        class20_code=entry.data[CONF_CLASS20],
+        area_name=entry.data.get(CONF_AREA_NAME, ""),
+        station=entry.options.get(CONF_AMEDAS_STATION, AMEDAS_AUTO),
+        location=(loc["latitude"], loc["longitude"]) if loc else None,
+        threshold=0.0 if entry.options.get(CONF_NOWCAST_THRESHOLD) == "0" else 1.0,
+    )
+    await nowcast.async_refresh()
+
     entry.runtime_data = JmaRuntimeData(
-        warning=warning, bosai=bosai, forecast=forecast, amedas=amedas
+        warning=warning, bosai=bosai, forecast=forecast, amedas=amedas, nowcast=nowcast
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
