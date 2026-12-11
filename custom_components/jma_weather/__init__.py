@@ -12,10 +12,11 @@ from .const import (
     AMEDAS_AUTO, CONF_AMEDAS_STATION, CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20,
     CONF_KIKIKURU_RADIUS, CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD, CONF_OFFICE,
     DEFAULT_KIKIKURU_RADIUS,
-    CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
+    CONF_KOZUI_RIVERS, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
 )
 from .coordinator import (
     JmaAmedasCoordinator, JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaKikikuruCoordinator,
+    JmaKozuiCoordinator,
     JmaNowcastCoordinator, JmaTextCoordinator, JmaTyphoonCoordinator, JmaVolcanoCoordinator,
     JmaWarningCoordinator,
 )
@@ -36,6 +37,7 @@ class JmaRuntimeData:
     text: JmaTextCoordinator
     typhoon: JmaTyphoonCoordinator
     volcano: JmaVolcanoCoordinator
+    kozui: JmaKozuiCoordinator
 
 
 type JmaConfigEntry = ConfigEntry[JmaRuntimeData]
@@ -149,9 +151,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     )
     await volcano.async_refresh()
 
+    # 指定河川洪水予報（府県で受けるか、選んだ川だけ）。取得に失敗しても entry は止めない
+    kozui = JmaKozuiCoordinator(
+        hass,
+        session=session,
+        office_code=entry.data.get(CONF_OFFICE, ""),
+        class20_code=entry.data[CONF_CLASS20],
+        area_name=entry.data.get(CONF_AREA_NAME, ""),
+        rivers=list(entry.options.get(CONF_KOZUI_RIVERS, [])),
+    )
+    await kozui.async_refresh()
+
     entry.runtime_data = JmaRuntimeData(
         warning=warning, bosai=bosai, forecast=forecast, amedas=amedas, nowcast=nowcast,
-        kikikuru=kikikuru, text=text, typhoon=typhoon, volcano=volcano,
+        kikikuru=kikikuru, text=text, typhoon=typhoon, volcano=volcano, kozui=kozui,
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))

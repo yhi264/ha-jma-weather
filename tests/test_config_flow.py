@@ -255,3 +255,28 @@ async def test_options_radius_kept(hass):
         result = await hass.config_entries.options.async_configure(flow_id, {"scan_interval": 900})
         await hass.async_block_till_done()
     assert entry.options["kikikuru_radius_km"] == 4.0
+
+
+async def test_options_rivers(hass):
+    entry = _options_entry(hass, {"scan_interval": 900, "amedas_station": "83051"})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        sel = result["data_schema"].schema[_key(result, "kozui_rivers")]
+        opts = {o["value"]: o["label"] for o in sel.config["options"]}
+        assert len(opts) == 338
+        assert opts["890904000300"] == "牛津川（九州）"
+        assert sel.config["multiple"] is True
+        assert _key(result, "kozui_rivers").default() == []
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {
+            "scan_interval": 900, "kozui_rivers": ["890904000100", "890906000104"]})
+        await hass.async_block_till_done()
+    assert entry.options["kozui_rivers"] == ["890904000100", "890906000104"]
+    assert entry.options["scan_interval"] == 900
+    assert entry.options["amedas_station"] == "83051"
+
+
+async def test_options_rivers_default_is_saved(hass):
+    entry = _options_entry(hass, {"scan_interval": 900, "kozui_rivers": ["890904000100"]})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert _key(result, "kozui_rivers").default() == ["890904000100"]

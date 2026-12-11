@@ -31,7 +31,10 @@ _BOSAI_SENSORS = [
 async def async_setup_entry(
     hass: HomeAssistant, entry: JmaConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    entities: list = [JmaPhenomenonBinarySensor(entry, p) for p in PHENOMENA]
+    entities: list = [
+        (JmaKozuiPhenomenonBinarySensor if p["group"] == "kozui" else JmaPhenomenonBinarySensor)(entry, p)
+        for p in PHENOMENA
+    ]
     entities += [JmaBosaiBinarySensor(entry, *cfg) for cfg in _BOSAI_SENSORS]
     entities.append(JmaRainBinarySensor(entry))
     entities.append(JmaNowcastRainBinarySensor(entry))
@@ -80,6 +83,31 @@ class JmaPhenomenonBinarySensor(CoordinatorEntity, BinarySensorEntity):
             key=lambda w: ((w["level"] or 0), _LEVEL_RANK.get(kind_of(w["code"], w.get("name", "")), 0)),
         )
         return {"level": top["level"], "status": top["status"]}
+
+
+class JmaKozuiPhenomenonBinarySensor(JmaPhenomenonBinarySensor):
+    """洪水: 既存の警報のコード（旧形式）か、指定河川洪水予報の対象の川のどれかがレベル２以上で on。"""
+
+    def __init__(self, entry: JmaConfigEntry, phenomenon: dict) -> None:
+        super().__init__(entry, phenomenon)
+        self._kozui = entry.runtime_data.kozui
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(self._kozui.async_add_listener(self.async_write_ha_state))
+
+    def _rivers(self) -> list[dict]:
+        if not self._kozui.last_update_success:
+            return []
+        return (self._kozui.data or {}).get("rivers", [])
+
+    @property
+    def is_on(self) -> bool:
+        return super().is_on or bool(self._rivers())
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return {**super().extra_state_attributes, "rivers": self._rivers()}
 
 
 class JmaBosaiBinarySensor(CoordinatorEntity, BinarySensorEntity):

@@ -22,9 +22,10 @@ from .const import (
     CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_LATITUDE, CONF_LONGITUDE,
     CONF_KIKIKURU_RADIUS, CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD,
     DEFAULT_KIKIKURU_RADIUS,
-    CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
+    CONF_KOZUI_RIVERS, CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
     WARNING_FEED_URL,
 )
+from .kozui_parse import load_rivers, river_label
 from .tables import async_get_table
 
 
@@ -190,6 +191,9 @@ class JmaOptionsFlow(OptionsFlow):
                 CONF_KIKIKURU_RADIUS: float(user_input.get(
                     CONF_KIKIKURU_RADIUS, opts.get(CONF_KIKIKURU_RADIUS, DEFAULT_KIKIKURU_RADIUS))),
             }
+            rivers = list(user_input.get(CONF_KOZUI_RIVERS, opts.get(CONF_KOZUI_RIVERS, [])))
+            if rivers:  # an empty choice is stored as no key (prefecture mode)
+                out[CONF_KOZUI_RIVERS] = rivers
             loc = user_input.get(CONF_NOWCAST_LOCATION) or opts.get(CONF_NOWCAST_LOCATION)
             if custom and loc:
                 out[CONF_NOWCAST_LOCATION] = {
@@ -217,4 +221,9 @@ class JmaOptionsFlow(OptionsFlow):
             opts.get(CONF_KIKIKURU_RADIUS, DEFAULT_KIKIKURU_RADIUS)))] = NumberSelector(
             NumberSelectorConfig(min=0.5, max=10, step=0.5, unit_of_measurement="km",
                                  mode=NumberSelectorMode.BOX))
+        names = await self.hass.async_add_executor_job(load_rivers)
+        fields[vol.Optional(CONF_KOZUI_RIVERS, default=list(opts.get(CONF_KOZUI_RIVERS, [])))] = SelectSelector(
+            SelectSelectorConfig(
+                options=[{"value": c, "label": river_label(c, n)} for c, n in names.items()],
+                multiple=True, mode=SelectSelectorMode.DROPDOWN))
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))

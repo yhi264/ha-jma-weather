@@ -408,3 +408,34 @@ def setup_volcano_entry(hass, setup_nowcast_entry):
     yield _setup
     for p in patches:
         p.stop()
+
+
+@pytest.fixture
+def setup_kozui_entry(hass, setup_nowcast_entry):
+    """大分市（4420100、office 440000）を、指定河川洪水予報の偽の気象庁で立ち上げる。"""
+    from unittest.mock import patch
+
+    from kozui_fake import NOW, KozuiFake
+
+    kfake = KozuiFake()
+    know = {"now": NOW}
+    m = "custom_components.jma_weather.coordinator."
+
+    async def k_text(self, url):
+        return await kfake.text(url)
+
+    patches = [
+        patch(m + "JmaKozuiCoordinator._fetch_text", k_text),
+        patch(m + "JmaKozuiCoordinator._now", lambda self: know["now"]),
+        patch(m + "KOZUI_TTL", 0.0),
+    ]
+
+    async def _setup(options=None):
+        for p in patches:
+            p.start()
+        entry, _ = await setup_nowcast_entry(options)
+        return entry, kfake, know
+
+    yield _setup
+    for p in patches:
+        p.stop()
