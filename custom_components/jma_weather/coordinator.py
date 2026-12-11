@@ -1,6 +1,7 @@
 """DataUpdateCoordinator for JMA warnings."""
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import logging
 from datetime import timedelta
@@ -22,6 +23,7 @@ from .const import (
     KOZUI_FEED_LONG_URL,
     KOZUI_FEED_URL,
     KOZUI_MAX_AGE_H,
+    KOZUI_PARALLEL,
     KOZUI_SCAN_INTERVAL,
     KOZUI_TTL,
     VOLCANO_RECENT_H,
@@ -1554,7 +1556,8 @@ class JmaKozuiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._first = True
         self._failed = False
         self._seen: dict[str, dt.datetime] = {}  # url -> feed time (pruned by age, not by feed)
-        self._known: dict[str, int] = {}  # river code -> last level seen here
+        self._state: dict[str, dict] = {}  # river code -> {"r": newest report, "t": feed time, "level"}
+        self._cached: dict[str, dt.datetime] = {}  # body urls this location put in the shared cache
         self._last_ok: dt.datetime | None = None
         self._names: dict[str, str] | None = None
 
@@ -1620,34 +1623,49 @@ class JmaKozuiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         items.sort(key=lambda i: i[1], reverse=True)
 
         emit = not self._first and not self._failed
-        targets: list[tuple[dict, str, dt.datetime]] = []
-        for e, t in items:
-            if not emit:  # reports present while events are suppressed never fire later
+        if not emit:  # reports present while events are suppressed never fire later
+            for e, t in items:
                 self._seen[e["url"]] = t
-            r = await self._parsed(e["url"])
-            if r is None or not self._target(r):
-                continue  # failures are retried next time
-            targets.append((r, e["url"], t))
+        sem = asyncio.Semaphore(KOZUI_PARALLEL)
 
-        # newest report per river; on a tie the later feed entry (a correction) wins
-        latest: dict[str, dict] = {}
-        for r, _url, _t in targets:
-            cur = latest.get(r["river_code"])
-            if cur is None or (r["report_datetime"], r["serial"]) > (cur["report_datetime"], cur["serial"]):
-                latest[r["river_code"]] = r
+        async def one(url: str) -> dict | None:
+            async with sem:
+                return await self._parsed(url)
 
+        results = await asyncio.gather(*(one(e["url"]) for e, _t in items))
+        for e, t in items:
+            self._cached[e["url"]] = t
+        targets = [
+            (r, e["url"], t) for (e, t), r in zip(items, results)
+            if r is not None and self._target(r)  # failures are retried next time
+        ]
+
+        # river state lives across runs (the short feed holds only ~10 h) and ages out after the window
+        self._state = {c: s for c, s in self._state.items() if s["t"] >= oldest}
         for r, url, t in sorted(targets, key=lambda x: (x[0]["report_datetime"], x[0]["serial"], x[2])):
             code = r["river_code"]
-            previous = self._known.get(code, 0)
+            cur = self._state.get(code)
+            previous = cur["level"] if cur else 0
             level = 0 if r["info_type"] == "取消" else r["level"]
-            self._known[code] = level
+            # on a tie the later feed entry (a correction) wins: it is sorted after the original
+            if cur is None or (r["report_datetime"], r["serial"]) >= (cur["r"]["report_datetime"], cur["r"]["serial"]):
+                self._state[code] = {"r": r, "t": t, "level": level}
             if url in self._seen:
                 continue
             self._seen[url] = t
             if emit:
                 self._fire(r, level, previous)
         self._seen = {u: t for u, t in self._seen.items() if t >= oldest}
+        old = [u for u, t in self._cached.items() if t < oldest]
+        if old:
+            store = self.hass.data.get(DOMAIN, {}).get("tables", {})
+            locks = self.hass.data.get(DOMAIN, {}).get("table_locks", {})
+            for u in old:
+                self._cached.pop(u, None)
+                store.pop(u, None)
+                locks.pop(u, None)
         self._last_ok = now
+        latest = {c: s["r"] for c, s in self._state.items() if s["level"] >= 2}
 
         rivers = [
             {
@@ -1660,7 +1678,6 @@ class JmaKozuiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
                 "report_datetime": r["report_datetime"].isoformat(),
             }
             for r in latest.values()
-            if r["info_type"] != "取消" and r["level"] >= 2
         ]
         rivers.sort(key=lambda x: (-x["level"], x["name"]))
         return {

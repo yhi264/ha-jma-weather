@@ -218,5 +218,6 @@ KOZUI_FEED_LONG_URL = "https://www.data.jma.go.jp/developer/xml/feed/extra_l.xml
 KOZUI_SCAN_INTERVAL = 120
 KOZUI_TTL = 60.0
 KOZUI_MAX_AGE_H = 48
+KOZUI_PARALLEL = 6  # bodies fetched at once (prefecture mode reads every bulletin in the window)
 EVENT_KOZUI = "jma_weather_kozui"
 CONF_KOZUI_RIVERS = "kozui_rivers"

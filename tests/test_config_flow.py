@@ -266,7 +266,7 @@ async def test_options_rivers(hass):
         assert len(opts) == 338
         assert opts["890904000300"] == "牛津川（九州）"
         assert sel.config["multiple"] is True
-        assert _key(result, "kozui_rivers").default() == []
+        assert _key(result, "kozui_rivers").description["suggested_value"] == []
         result = await hass.config_entries.options.async_configure(result["flow_id"], {
             "scan_interval": 900, "kozui_rivers": ["890904000100", "890906000104"]})
         await hass.async_block_till_done()
@@ -279,4 +279,14 @@ async def test_options_rivers_default_is_saved(hass):
     entry = _options_entry(hass, {"scan_interval": 900, "kozui_rivers": ["890904000100"]})
     with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
         result = await hass.config_entries.options.async_init(entry.entry_id)
-    assert _key(result, "kozui_rivers").default() == ["890904000100"]
+    assert _key(result, "kozui_rivers").description["suggested_value"] == ["890904000100"]
+
+
+async def test_options_rivers_can_be_cleared(hass):
+    """An empty selection (the key left out by the form) goes back to prefecture mode."""
+    entry = _options_entry(hass, {"scan_interval": 900, "kozui_rivers": ["890904000100"]})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"scan_interval": 900})
+        await hass.async_block_till_done()
+    assert "kozui_rivers" not in entry.options

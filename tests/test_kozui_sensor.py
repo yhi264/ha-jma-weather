@@ -62,3 +62,15 @@ async def test_selected_rivers_option(hass, setup_kozui_entry):
     assert s.state == "3"
     assert s.attributes["mode"] == "selected"
     assert s.attributes["watched"] == ["六角川"]
+
+
+async def test_kozui_binary_keeps_rivers_during_failure(hass, setup_kozui_entry):
+    """Ruling: a transient fetch failure does not turn the flood binary_sensor off."""
+    entry, kfake, _ = await setup_kozui_entry()
+    kfake.add("vxko_lv2_chikugo.xml", when=NOW - dt.timedelta(hours=6))
+    await _refresh(hass, entry)
+    assert hass.states.get(KZ).state == "on"
+    kfake.fail_feed = True
+    await _refresh(hass, entry)
+    assert hass.states.get(KZ).state == "on"
+    assert hass.states.get(LV).state == "unknown"

@@ -380,14 +380,14 @@ Flood forecast bulletins for rivers designated by the national or prefectural go
 | `binary_sensor.jma_weather_<class20>_kozui` (existing) | `on` while any watched river is at Level 2 or above (also `on` for old-format flood warnings/advisories) |
 
 Attributes: `kozui_level` has `rivers` (per active river: `code`, `name`, `level`, `kind`, `condition`, `headline`, `report_datetime`), `mode` (`prefecture` / `selected`) and `watched`. The `kozui` binary sensor also has `rivers`.
-A river with no bulletin in the last 48 hours is no longer listed as active.
+A river with no bulletin in the last 48 hours is no longer listed as active. While fetching fails, `kozui_level` is `unknown` but the `kozui` binary sensor keeps the last known rivers.
 
 The kikikuru `ks_river` sensor (0.7.0) reads the risk map near the nowcast point; this one reads the bulletins.
 
 ### `jma_weather_kozui` — a new bulletin
 
 Fired for every bulletin about a watched river (new, continued, lifted, corrected, cancelled). Keys: `class20_code`, `area_name`, `river_code`, `river_name`, `level`, `previous`, `direction` (`up` / `down` / `same`), `kind`, `kind_code`, `condition`, `info_type`, `headline`, `report_datetime`, `mode`.
-Not fired on the first fetch after start-up or on the first fetch after a failure. A cancellation has `level` 0.
+Not fired on the first fetch after start-up or on the first fetch after a failure (bulletins from that time still reach the sensor; also trigger on `kozui_level` state changes if you must not miss one). A cancellation has `level` 0.
 
 > **Note:** The public bulletins carry only the headline; water levels, rainfall and the districts expected to flood are not included. Corrected and cancelled bulletins have not been seen in real data yet.
 

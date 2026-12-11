@@ -397,14 +397,14 @@ automation:
 | `binary_sensor.jma_weather_<class20>_kozui`（既存） | 対象の川のどれかがレベル２以上なら `on`（旧形式の洪水警報・注意報でも `on`） |
 
 属性: `kozui_level` は `rivers`（発表中の川ごとに `code`・`name`・`level`・`kind`・`condition`・`headline`・`report_datetime`）・`mode`（`prefecture` / `selected`）・`watched`（選んだ川）。`kozui` の binary_sensor にも `rivers`。
-48 時間より新しい電文が無い川は、発表中から外します。
+48 時間より新しい電文が無い川は、発表中から外します。取得に失敗している間、`kozui_level` は unknown になりますが、`kozui` の binary_sensor は最後に取れた川の状態を保ちます。
 
 E のキキクルの `ks_river` は地図のデータ（ナウキャストの点の近くの区間）で、こちらは電文です。
 
 ### `jma_weather_kozui` — 新しい電文
 
 対象の川に電文が出るたびに流します（新規・継続・解除・訂正・取消）。キー: `class20_code`・`area_name`・`river_code`・`river_name`・`level`・`previous`・`direction`（`up` / `down` / `same`）・`kind`・`kind_code`・`condition`・`info_type`・`headline`・`report_datetime`・`mode`。
-起動直後の最初の取得と、失敗の直後の最初の取得では流しません。取消では `level` が 0 になります。
+起動直後の最初の取得と、失敗の直後の最初の取得では流しません（その間に出た電文はセンサーには入ります。見逃したくないときは `kozui_level` の状態の変化もきっかけにしてください）。取消では `level` が 0 になります。
 
 ```yaml
 automation:

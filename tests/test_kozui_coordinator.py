@@ -239,3 +239,75 @@ async def test_feed_failure_raises(hass):
     c = _coord(hass, fake)
     await _run(hass, c)
     assert not c.last_update_success
+
+
+async def test_state_persists_beyond_short_feed(hass):
+    """I1: a river whose last bulletin is only in the long feed stays active on short-feed runs."""
+    fake = KozuiFake()
+    fake.add(text=_lv3_chikugo(), when=NOW - dt.timedelta(hours=12))
+    fake.short_from = NOW - dt.timedelta(hours=10)
+    fake.add("vxko_lv3_rokkaku.xml", office="410000", when=NOW - dt.timedelta(hours=1))  # keeps the short feed non-empty
+    c = _coord(hass, fake)
+    await _run(hass, c)
+    assert c.data["level"] == 3
+    c._clock["now"] = NOW + dt.timedelta(minutes=2)
+    await _run(hass, c)
+    assert c.data["level"] == 3
+    assert [r["code"] for r in c.data["rivers"]] == [CHIKUGO]
+
+
+async def test_previous_resets_after_max_age(hass):
+    """I2: a river that aged out without a release starts again from 0."""
+    events = async_capture_events(hass, EVENT_KOZUI)
+    fake = KozuiFake()
+    fake.add(text=_lv3_chikugo(), when=NOW - dt.timedelta(hours=1))
+    c = _coord(hass, fake)
+    await _run(hass, c)
+    later = NOW + dt.timedelta(hours=49)
+    c._clock["now"] = later
+    fake.short_from = later - dt.timedelta(hours=10)
+    fake.add(text=rewrite(read("vxko_lv2_chikugo.xml"), rdt=later.isoformat(), serial=9),
+             when=later - dt.timedelta(minutes=1))
+    await _run(hass, c)
+    assert c.data["level"] == 2
+    d = events[-1].data
+    assert (d["level"], d["previous"], d["direction"]) == (2, 0, "up")
+
+
+async def test_bodies_fetched_concurrently(hass):
+    """I3: bodies are fetched in parallel, not one by one."""
+    import asyncio
+
+    fake = KozuiFake()
+    for i in range(8):
+        fake.add("vxko_lv2_chikugo.xml", when=NOW - dt.timedelta(minutes=i + 1))
+    inflight = {"now": 0, "max": 0}
+    plain = fake.text
+
+    async def slow(url):
+        if "/data/" not in url:
+            return await plain(url)
+        inflight["now"] += 1
+        inflight["max"] = max(inflight["max"], inflight["now"])
+        await asyncio.sleep(0.01)
+        inflight["now"] -= 1
+        return await plain(url)
+
+    c = _coord(hass, fake)
+    c._fetch_text = slow
+    await _run(hass, c)
+    assert inflight["max"] > 1
+
+
+async def test_old_bodies_leave_shared_cache(hass):
+    """I3: parsed bodies older than the window are dropped from the shared cache."""
+    from custom_components.jma_weather.const import DOMAIN
+
+    fake = KozuiFake()
+    url = fake.add("vxko_lv2_chikugo.xml", when=NOW - dt.timedelta(hours=1))
+    c = _coord(hass, fake)
+    await _run(hass, c)
+    assert url in hass.data[DOMAIN]["tables"]
+    c._clock["now"] = NOW + dt.timedelta(hours=49)
+    await _run(hass, c)
+    assert url not in hass.data[DOMAIN]["tables"]

@@ -97,8 +97,7 @@ class JmaKozuiPhenomenonBinarySensor(JmaPhenomenonBinarySensor):
         self.async_on_remove(self._kozui.async_add_listener(self.async_write_ha_state))
 
     def _rivers(self) -> list[dict]:
-        if not self._kozui.last_update_success:
-            return []
+        # the last good state is kept through a failed fetch (rivers age out after 48 h)
         return (self._kozui.data or {}).get("rivers", [])
 
     @property
