@@ -18,6 +18,12 @@ from .amedas_parse import distance_km as gc_km
 from .bosai_feed import parse_feed, relevant_entries
 from .bosai_parse import parse_doshakei, parse_kirokuame, parse_tatsumaki
 from .const import (
+    EVENT_KOZUI,
+    KOZUI_FEED_LONG_URL,
+    KOZUI_FEED_URL,
+    KOZUI_MAX_AGE_H,
+    KOZUI_SCAN_INTERVAL,
+    KOZUI_TTL,
     VOLCANO_RECENT_H,
     EVENT_VOLCANO,
     VOLCANO_FEED_URL,
@@ -77,6 +83,9 @@ from .const import (
     WARNING_FEED_URL,
     WEEK_AREA_URL,
 )
+import re
+
+from .kozui_parse import load_rivers, parse_vxko
 from .typhoon_parse import (
     distance_km as tc_distance_km,
     in_storm as tc_in_storm,
@@ -1513,3 +1522,169 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             **extra,
         }
         self.hass.bus.async_fire(EVENT_VOLCANO, payload)
+
+
+_VXKO = re.compile(r"^VXKO\d\d$")
+
+
+class JmaKozuiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+    """地点ごとの指定河川洪水予報（VXKO）。府県で受けるか、選んだ川だけ受ける。新しい電文で jma_weather_kozui を流す。"""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        session,
+        office_code: str,
+        class20_code: str,
+        area_name: str,
+        rivers: list[str],
+    ) -> None:
+        super().__init__(
+            hass,
+            _LOGGER,
+            name=f"{DOMAIN}_kozui_{class20_code}",
+            update_interval=timedelta(seconds=KOZUI_SCAN_INTERVAL),
+        )
+        self._session = session
+        self._office_code = office_code
+        self._class20_code = class20_code
+        self._area_name = area_name
+        self._rivers = list(rivers or [])
+        self._ttl = KOZUI_TTL
+        self._first = True
+        self._failed = False
+        self._seen: dict[str, dt.datetime] = {}  # url -> feed time (pruned by age, not by feed)
+        self._known: dict[str, int] = {}  # river code -> last level seen here
+        self._last_ok: dt.datetime | None = None
+        self._names: dict[str, str] | None = None
+
+    def _now(self) -> dt.datetime:
+        return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
+
+    async def _fetch_text(self, url: str) -> str:
+        async with self._session.get(url, timeout=aiohttp.ClientTimeout(total=30)) as resp:
+            resp.raise_for_status()
+            return await resp.text()
+
+    async def _entries(self, url: str) -> list[dict]:
+        """フィードの解析済みの項（地点の間で共有。台風の文字列の置き場とキーを分ける）。"""
+        async def fetch(key: str) -> list[dict]:
+            text = await self._fetch_text(key.split("#", 1)[0])
+            return await self.hass.async_add_executor_job(parse_feed, text)
+
+        return await async_get_fresh(self.hass, url + "#entries", fetch, self._ttl)
+
+    async def _async_update_data(self) -> dict[str, Any]:
+        try:
+            data = await self._update()
+        except Exception as err:  # noqa: BLE001
+            self._failed = True
+            raise UpdateFailed(f"JMA kozui fetch failed: {err}") from err
+        self._failed = False
+        self._first = False
+        return data
+
+    async def _parsed(self, url: str) -> dict | None:
+        try:
+            return await _shared_report(self.hass, url, self._fetch_text, parse_vxko)
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("kozui report %s failed: %s", url.rsplit("/", 1)[-1], type(err).__name__)
+            return None
+
+    def _target(self, r: dict) -> bool:
+        if self._rivers:
+            return r["river_code"] in self._rivers
+        return self._office_code in r["offices"]
+
+    async def _update(self) -> dict[str, Any]:
+        if self._names is None:
+            self._names = await self.hass.async_add_executor_job(load_rivers)
+        now = self._now()
+        short = await self._entries(KOZUI_FEED_URL)
+        times = [t for t in (_feed_time(e["updated"]) for e in short) if t is not None]
+        gap = not times or (self._last_ok is not None and min(times) > self._last_ok)
+        entries = short
+        if self._first or self._failed or gap:
+            merged = {e["url"]: e for e in await self._entries(KOZUI_FEED_LONG_URL)}
+            merged.update({e["url"]: e for e in short})
+            entries = list(merged.values())
+        oldest = now - timedelta(hours=KOZUI_MAX_AGE_H)
+        items: list[tuple[dict, dt.datetime]] = []
+        for e in entries:
+            if not _VXKO.match(e["product"]):
+                continue
+            t = _feed_time(e["updated"])
+            if t is None or t < oldest:
+                continue
+            items.append((e, t))
+        items.sort(key=lambda i: i[1], reverse=True)
+
+        emit = not self._first and not self._failed
+        targets: list[tuple[dict, str, dt.datetime]] = []
+        for e, t in items:
+            if not emit:  # reports present while events are suppressed never fire later
+                self._seen[e["url"]] = t
+            r = await self._parsed(e["url"])
+            if r is None or not self._target(r):
+                continue  # failures are retried next time
+            targets.append((r, e["url"], t))
+
+        # newest report per river; on a tie the later feed entry (a correction) wins
+        latest: dict[str, dict] = {}
+        for r, _url, _t in targets:
+            cur = latest.get(r["river_code"])
+            if cur is None or (r["report_datetime"], r["serial"]) > (cur["report_datetime"], cur["serial"]):
+                latest[r["river_code"]] = r
+
+        for r, url, t in sorted(targets, key=lambda x: (x[0]["report_datetime"], x[0]["serial"], x[2])):
+            code = r["river_code"]
+            previous = self._known.get(code, 0)
+            level = 0 if r["info_type"] == "取消" else r["level"]
+            self._known[code] = level
+            if url in self._seen:
+                continue
+            self._seen[url] = t
+            if emit:
+                self._fire(r, level, previous)
+        self._seen = {u: t for u, t in self._seen.items() if t >= oldest}
+        self._last_ok = now
+
+        rivers = [
+            {
+                "code": r["river_code"],
+                "name": r["river_name"] or self._names.get(r["river_code"], ""),
+                "level": r["level"],
+                "kind": r["kind"],
+                "condition": r["condition"],
+                "headline": r["headline"],
+                "report_datetime": r["report_datetime"].isoformat(),
+            }
+            for r in latest.values()
+            if r["info_type"] != "取消" and r["level"] >= 2
+        ]
+        rivers.sort(key=lambda x: (-x["level"], x["name"]))
+        return {
+            "level": max((x["level"] for x in rivers), default=0),
+            "rivers": rivers,
+            "mode": "selected" if self._rivers else "prefecture",
+            "watched": [self._names.get(c, c) for c in self._rivers],
+        }
+
+    def _fire(self, r: dict, level: int, previous: int) -> None:
+        direction = "up" if level > previous else "down" if level < previous else "same"
+        self.hass.bus.async_fire(EVENT_KOZUI, {
+            "class20_code": self._class20_code,
+            "area_name": self._area_name,
+            "river_code": r["river_code"],
+            "river_name": r["river_name"] or (self._names or {}).get(r["river_code"], ""),
+            "level": level,
+            "previous": previous,
+            "direction": direction,
+            "kind": r["kind"],
+            "kind_code": r["kind_code"],
+            "condition": r["condition"],
+            "info_type": r["info_type"],
+            "headline": r["headline"],
+            "report_datetime": r["report_datetime"].isoformat(),
+            "mode": "selected" if self._rivers else "prefecture",
+        })

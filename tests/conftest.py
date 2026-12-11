@@ -40,7 +40,9 @@ def no_forecast_network():
         m + "JmaTyphoonCoordinator._fetch_json", side_effect=_fail
     ), patch(m + "JmaTyphoonCoordinator._fetch_text", side_effect=_fail), patch(
         m + "JmaVolcanoCoordinator._fetch_json", side_effect=_fail
-    ), patch(m + "JmaVolcanoCoordinator._fetch_text", side_effect=_fail):
+    ), patch(m + "JmaVolcanoCoordinator._fetch_text", side_effect=_fail), patch(
+        m + "JmaKozuiCoordinator._fetch_text", side_effect=_fail
+    ):
         yield
 
 
