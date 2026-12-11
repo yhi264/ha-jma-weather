@@ -10,7 +10,7 @@ A [Home Assistant](https://www.home-assistant.io/) custom integration that expos
 
 It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and creates, per location, an aggregate sensor (number of active warnings) plus one `binary_sensor` per phenomenon (thunderstorm, heavy rain, flood, …).
 
-> **Status: 0.9.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + text weather information + typhoon & volcano + events).** More JMA products are on the roadmap below.
+> **Status: 0.10.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + text weather information + typhoon & volcano + designated-river flood forecasts + events).** See the roadmap below.
 
 ## Features
 
@@ -85,7 +85,7 @@ Options (changeable later): **update interval** in seconds (default `300` = 5 mi
 | `chakusetsu` | Snow accretion / 着雪 | 26 |
 | `yuusetsu` | Snowmelt / 融雪 | 17 |
 
-> **Note:** In the R06 format, flood (洪水) warnings are distributed via the 指定河川洪水予報 (VXKO) product, not this warning feed; the `kozui` sensor currently has no data source and remains off (planned for a future release).
+> **Note:** In the R06 format, flood (洪水) warnings are not in the warning feed. Since 0.10.0 the `kozui` sensor is driven by the designated-river flood forecasts (VXKO); see "Designated-river flood forecasts" below.
 
 #### Disaster-prevention info (Phase 2b, enabled by default)
 
@@ -367,6 +367,30 @@ Keys: `class20_code`, `area_name`, `kind`, `volcano`, `volcano_code`, `info_type
 
 > **Note:** The typhoon messages were built from JMA's published samples; which feed carries them has not yet been confirmed with a live typhoon. Volcanic ash warnings/advisories are a new product whose names are provisional.
 
+## Designated-river flood forecasts (0.10.0)
+
+Flood forecast bulletins for rivers designated by the national or prefectural government (Level 2 flood advisory to Level 5 flood emergency warning) are received per location (every 2 minutes).
+
+- **Which rivers:** when the option "Designated river flood forecasts: rivers to watch" is empty, every bulletin whose forecast offices include this location's prefecture is used. When rivers are chosen, only those rivers are used, regardless of prefecture.
+- One river's bulletin can name several prefectures (for example, the upper and middle Chikugo River names Fukuoka, Saga and Oita). In prefecture mode distant rivers in the same prefecture are included too; choose rivers to watch only the nearby ones.
+
+| Entity | Value |
+|---|---|
+| `sensor.jma_weather_<class20>_kozui_level` | Highest level among the watched rivers: 0 none, 2 caution, 3 warning, 4 danger, 5 flooding. `unknown` when unavailable |
+| `binary_sensor.jma_weather_<class20>_kozui` (existing) | `on` while any watched river is at Level 2 or above (also `on` for old-format flood warnings/advisories) |
+
+Attributes: `kozui_level` has `rivers` (per active river: `code`, `name`, `level`, `kind`, `condition`, `headline`, `report_datetime`), `mode` (`prefecture` / `selected`) and `watched`. The `kozui` binary sensor also has `rivers`.
+A river with no bulletin in the last 48 hours is no longer listed as active.
+
+The kikikuru `ks_river` sensor (0.7.0) reads the risk map near the nowcast point; this one reads the bulletins.
+
+### `jma_weather_kozui` — a new bulletin
+
+Fired for every bulletin about a watched river (new, continued, lifted, corrected, cancelled). Keys: `class20_code`, `area_name`, `river_code`, `river_name`, `level`, `previous`, `direction` (`up` / `down` / `same`), `kind`, `kind_code`, `condition`, `info_type`, `headline`, `report_datetime`, `mode`.
+Not fired on the first fetch after start-up or on the first fetch after a failure. A cancellation has `level` 0.
+
+> **Note:** The public bulletins carry only the headline; water levels, rainfall and the districts expected to flood are not included. Corrected and cancelled bulletins have not been seen in real data yet.
+
 ## Multiple locations
 
 Add the integration once per location (1 config entry = 1 location). Locations in the same prefecture register as independent entries; entities and devices never collide (keyed by municipality code).
@@ -392,7 +416,7 @@ Data: Japan Meteorological Agency disaster-prevention information (`https://www.
 
 ## Roadmap
 
-- Designated-river flood forecasts (`kozui`)
+- The main JMA products are now covered.
 
 ## Development
 
