@@ -278,7 +278,7 @@ JMA's キキクル (risk distribution) for landslides, inundation and river floo
 | `sensor.jma_weather_<class20>_ks_land` | 0 none, 1 caution (注意), 2 warning (警戒), 3 danger (危険), 4 disaster imminent (災害切迫) |
 | `sensor.jma_weather_<class20>_ks_inund` | same |
 | `sensor.jma_weather_<class20>_ks_flood` | same, for the nearby rivers |
-| `sensor.jma_weather_<class20>_ks_river` | 0 none, 1 below 氾濫注意 (0.10.1: label only, no `alert_level`), 2 氾濫注意, 3 氾濫警戒, 4 氾濫危険, 5 氾濫発生 |
+| `sensor.jma_weather_<class20>_ks_river` | 0 none, 1 seen on calm days, meaning not confirmed (0.10.1: label `段階1`, no `alert_level`), 2 氾濫注意, 3 氾濫警戒, 4 氾濫危険, 5 氾濫発生 |
 | `binary_sensor.jma_weather_<class20>_ks_alert` | `on` when any of the above is at warning level 3 equivalent or higher (`land`/`inund`/`flood` ≥ 2, `river` ≥ 3); attribute `elements` |
 
 Attributes: `label` (Japanese name), `alert_level` (警戒レベル equivalent), `basetime`, `location_source`; `radius_km` on `flood` and `river`; `areas` (forecast section names) on `river`. When an element cannot be read or the data is more than 30 minutes old it is `unknown`, and `ks_alert` is `unknown` rather than `off` unless another element is already at warning level.

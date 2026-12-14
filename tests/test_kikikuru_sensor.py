@@ -76,10 +76,10 @@ async def test_no_coordinates_in_attrs(hass, setup_kikikuru_entry):
 
 
 async def test_river_level_one_label(hass, setup_kikikuru_entry):
-    """Level 1 of a designated river section is below 氾濫注意: no raw number, no alert level."""
+    """Level 1 (meaning not confirmed) is shown as 段階1 without an alert level."""
     entry, kfake = await setup_kikikuru_entry()
     await _refresh(hass, entry, kfake, river=[({"level": 1, "fcstAreaNameJP": "B川"}, _line(1.0))])
     river = hass.states.get(P + "river")
     assert river.state == "1"
-    assert river.attributes["label"] == "氾濫注意未満"
+    assert river.attributes["label"] == "段階1"
     assert river.attributes.get("alert_level") is None

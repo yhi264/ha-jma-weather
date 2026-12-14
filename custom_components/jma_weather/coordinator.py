@@ -106,6 +106,7 @@ from .volcano_parse import (
     parse_vfvo56,
     parse_vfvo70,
     volcano_points,
+    watched_volcanoes,
 )
 from .events import diff_info, diff_warnings, is_older, merge_info_last
 from .forecast_events import diff_days
@@ -1493,7 +1494,9 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ashfall = False
             if amount is not None:
                 ash = {k: v for k, v in amount.items() if k != "code"}
-        return {**levels, "ashfall": ashfall, "ash": ash,
+        watched = watched_volcanoes(levels["volcanoes"], points, point, VOLCANO_NEAR_KM,
+                                    selected=self._selected or None)
+        return {**levels, "ashfall": ashfall, "ash": ash, "watched": watched,
                 "mode": "selected" if self._selected else "auto"}
 
     def _maybe_fire(self, product: str, r: dict, near) -> None:

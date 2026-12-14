@@ -169,3 +169,15 @@ def test_levels_selected_volcanoes():
     assert [v["code"] for v in r["volcanoes"]] == ["329"]
     r = levels_for(WARN, "4321400", MIYAZAKI, POINTS, selected={"329"})  # 阿蘇市: its target is always kept
     assert {v["code"]: v["relation"] for v in r["volcanoes"]} == {"503": "target", "329": "selected"}
+
+
+def test_watched_volcanoes():
+    from custom_components.jma_weather.volcano_parse import watched_volcanoes
+    warned = levels_for(WARN, "4321400", MIYAZAKI, POINTS)["volcanoes"]  # 阿蘇市: 阿蘇山 is a target
+    w = watched_volcanoes(warned, POINTS, TAKETA, 60)
+    assert w[0]["code"] == "503" and w[0]["relation"] == "target" and w[0]["level"] == 2
+    assert [v["code"] for v in w[1:]] == ["502", "514", "513"]  # by distance from 竹田市
+    w = watched_volcanoes(warned, POINTS, TAKETA, 60, selected={"312"})
+    assert [(v["code"], v["relation"]) for v in w] == [("503", "target"), ("312", "selected")]
+    assert w[1]["level"] is None
+    assert watched_volcanoes([], {}, TAKETA, 60) == []

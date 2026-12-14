@@ -246,7 +246,10 @@ class JmaOptionsFlow(OptionsFlow):
                              sorted(points.items(), key=lambda kv: kv[0])],
                     multiple=True, mode=SelectSelectorMode.DROPDOWN))
         river_names = [names.get(c, c) for c in opts.get(CONF_KOZUI_RIVERS, [])]
-        if chosen:
+        running = self._running_volcanoes()
+        if running is not None:
+            volcano_text = running
+        elif chosen:
             volcano_text = "、".join((points.get(c) or (c, None))[0] for c in chosen)
         else:
             volcano_text = f"自動（市町村が対象の火山と {VOLCANO_NEAR_KM:g} km 以内の火山）"
@@ -256,6 +259,15 @@ class JmaOptionsFlow(OptionsFlow):
         }
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields),
                                     description_placeholders=placeholders)
+
+    def _running_volcanoes(self) -> str | None:
+        """動いている地点が今見ている火山の名前。まだ取れていなければ None。"""
+        rt = getattr(self.config_entry, "runtime_data", None)
+        data = getattr(getattr(rt, "volcano", None), "data", None)
+        if not data or "watched" not in data:
+            return None
+        names = [v.get("name") or v.get("code", "") for v in data["watched"]]
+        return "、".join(names) if names else "なし"
 
     async def _volcano_points(self) -> dict:
         """火山の一覧（コード → (名前, 座標)）。引けなければ空。"""

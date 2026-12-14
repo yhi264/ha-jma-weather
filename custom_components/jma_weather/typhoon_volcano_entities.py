@@ -156,12 +156,11 @@ class JmaVolcanoWatchedSensor(_Base, SensorEntity):
         if not self.coordinator.data:
             return None
         from .kozui_entities import join_names
-        return join_names([v.get("name") or v.get("code", "") for v in self._d.get("volcanoes") or []])
+        return join_names([v.get("name") or v.get("code", "") for v in self._d.get("watched") or []])
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         return {
             "mode": self._d.get("mode", "auto"),
-            "volcanoes": [{k: v.get(k) for k in ("name", "code", "relation", "distance_km")}
-                          for v in self._d.get("volcanoes") or []],
+            "volcanoes": list(self._d.get("watched") or []),
         }

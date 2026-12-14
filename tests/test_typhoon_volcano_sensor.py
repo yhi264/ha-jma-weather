@@ -94,18 +94,20 @@ async def test_ashfall_binary(hass, setup_volcano_entry):
 W = "sensor.jma_weather_4420100_volcano_watched"
 
 
-async def test_volcano_watched_auto_none(hass, setup_volcano_entry):
+async def test_volcano_watched_auto(hass, setup_volcano_entry):
+    """Volcanoes within 60 km are named even when none is under a warning."""
     await setup_volcano_entry()
     st = hass.states.get(W)
-    assert st.state == "なし"
+    assert st.state == "鶴見岳・伽藍岳、由布岳、九重山"
     assert st.attributes["mode"] == "auto"
-    assert st.attributes["volcanoes"] == []
+    assert {v["relation"] for v in st.attributes["volcanoes"]} == {"nearby"}
+    assert hass.states.get(L).state == "0"  # the level still comes from warnings only
 
 
 async def test_volcano_watched_selected(hass, setup_volcano_entry):
-    entry, vfake, vnow = await setup_volcano_entry({"volcanoes": ["503"]})
+    entry, vfake, vnow = await setup_volcano_entry({"volcanoes": ["503", "312"]})
     st = hass.states.get(W)
-    assert st.state == "阿蘇山"
+    assert st.state == "阿蘇山、御嶽山"  # 御嶽山 has no warning but is still watched
     assert st.attributes["mode"] == "selected"
     assert st.attributes["volcanoes"][0]["name"] == "阿蘇山"
     assert hass.states.get(L).state == "2"

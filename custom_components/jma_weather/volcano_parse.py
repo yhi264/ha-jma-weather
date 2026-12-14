@@ -245,3 +245,40 @@ def parse_vfvo70(xml_text: str) -> dict[str, Any]:
             for city in _area_codes(item):
                 by_city[city] = {"code": code, "name": name, "active": active}
     return {**_head(root), "volcano": "", "by_city": by_city}
+
+
+def watched_volcanoes(
+    warned: list[dict], points: dict, point: LatLon | None, near_km: float = 60,
+    selected: set[str] | None = None,
+) -> list[dict[str, Any]]:
+    """見ている火山の一覧（警報の有無を問わない）。
+
+    市町村が対象の火山（warned の relation target）に、自動なら point から near_km 以内の火山を、
+    選んだときは選んだ火山を足す。並びは対象、近い順。points が無ければ warned をそのまま使う。
+    """
+    level_of = {v["code"]: v.get("level") for v in warned}
+    out: dict[str, dict[str, Any]] = {}
+    for v in warned:
+        if v.get("relation") == "target":
+            out[v["code"]] = {k: v.get(k) for k in ("name", "code", "relation", "distance_km", "level")}
+    if not points:
+        for v in warned:
+            out.setdefault(v["code"], {k: v.get(k) for k in ("name", "code", "relation", "distance_km", "level")})
+        return list(out.values())
+    for code, (name, ll) in points.items():
+        if code in out:
+            continue
+        dist = round(distance_km(point, ll), 1) if point is not None else None
+        if selected:
+            if code not in selected:
+                continue
+            relation = "selected"
+        elif dist is not None and dist <= near_km:
+            relation = "nearby"
+        else:
+            continue
+        out[code] = {"name": name, "code": code, "relation": relation, "distance_km": dist,
+                     "level": level_of.get(code)}
+    rank = {"target": 0, "selected": 1, "nearby": 1}
+    return sorted(out.values(), key=lambda v: (rank.get(v["relation"], 2),
+                                               v["distance_km"] if v["distance_km"] is not None else 1e9))
