@@ -3,7 +3,8 @@
     "step": {
       "office": {"title": "府県予報区を選択", "data": {"office_code": "都道府県/予報区"}},
       "municipality": {"title": "市町村を選択", "data": {"class20_code": "市町村"}},
-      "location": {"title": "座標（降水ナウキャスト用・既定はHAホーム）", "data": {"latitude": "緯度", "longitude": "経度"}}
+      "location": {"title": "座標（降水ナウキャスト用・既定はHAホーム）", "data": {"latitude": "緯度", "longitude": "経度"}},
+      "features": {"title": "見る項目", "description": "警報・注意報と防災情報は常に見ます。外した項目は取得もエンティティも作りません（あとからオプションで変えられます）。", "data": {"features": "見る項目"}}
     },
     "abort": {
       "already_configured": "この市町村は既に登録されています",
@@ -11,7 +12,7 @@
     }
   },
   "options": {
-    "step": {"init": {"title": "JMA Weather オプション", "description": "見張る川: {rivers}\n\n見張る火山: {volcanoes}", "data": {"scan_interval": "更新間隔（秒）", "amedas_station": "アメダスの観測所", "nowcast_custom_location": "ナウキャストの座標を自分で選ぶ", "nowcast_location": "ナウキャストの座標", "nowcast_rain_threshold": "降り出しのしきい値", "kikikuru_radius_km": "キキクルで川を探す半径", "kozui_rivers": "指定河川洪水予報で見張る川", "volcanoes": "見張る火山"}, "data_description": {"amedas_station": "自動は予報の気温に使う観測所。無い項目は近くの観測所で補います", "nowcast_custom_location": "オフのときは、アメダスの観測所の位置でナウキャストを見ます", "nowcast_location": "上をオンにしたときだけ使います", "nowcast_rain_threshold": "ナウキャストのセンサーとイベントで、これ以上を雨とみなします", "kikikuru_radius_km": "ナウキャストの点からこの距離の中にある川の洪水キキクルと指定河川洪水予報を見ます。", "kozui_rivers": "空なら、この地点の府県にかかる指定河川をすべて見ます。", "volcanoes": "空なら自動で、市町村が対象の火山と 60 km 以内の火山を見ます。選ぶと、60 km 以内の火山の代わりに選んだ火山を見ます（市町村が対象の火山は常に見ます）。"}}}
+    "step": {"init": {"title": "JMA Weather オプション", "description": "見張る川: {rivers}\n\n見張る火山: {volcanoes}", "data": {"scan_interval": "更新間隔（秒）", "amedas_station": "アメダスの観測所", "nowcast_custom_location": "ナウキャストの座標を自分で選ぶ", "nowcast_location": "ナウキャストの座標", "nowcast_rain_threshold": "降り出しのしきい値", "kikikuru_radius_km": "キキクルで川を探す半径", "kozui_rivers": "指定河川洪水予報で見張る川", "features": "見る項目", "volcanoes": "見張る火山"}, "data_description": {"amedas_station": "自動は予報の気温に使う観測所。無い項目は近くの観測所で補います", "nowcast_custom_location": "オフのときは、アメダスの観測所の位置でナウキャストを見ます", "nowcast_location": "上をオンにしたときだけ使います", "nowcast_rain_threshold": "ナウキャストのセンサーとイベントで、これ以上を雨とみなします", "kikikuru_radius_km": "ナウキャストの点からこの距離の中にある川の洪水キキクルと指定河川洪水予報を見ます。", "kozui_rivers": "空なら、この地点の府県にかかる指定河川をすべて見ます。", "features": "外した項目のエンティティは消えます（戻すと作り直します。手で変えた名前やエリアは戻りません）。警報・注意報と防災情報は常に見ます。", "volcanoes": "空なら自動で、市町村が対象の火山と 60 km 以内の火山を見ます。選ぶと、60 km 以内の火山の代わりに選んだ火山を見ます（市町村が対象の火山は常に見ます）。"}}}
   },
-  "selector": {"rain_threshold": {"options": {"1": "1 mm/h 以上", "0": "弱い雨（1 mm/h 未満）も含める"}}}
+  "selector": {"rain_threshold": {"options": {"1": "1 mm/h 以上", "0": "弱い雨（1 mm/h 未満）も含める"}}, "features": {"options": {"forecast": "天気予報", "amedas": "アメダス", "nowcast": "ナウキャスト", "kikikuru": "キキクル", "kozui": "指定河川洪水予報", "text": "文章の気象情報", "typhoon": "台風", "volcano": "火山"}}}
 }

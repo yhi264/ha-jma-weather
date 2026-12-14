@@ -33,9 +33,14 @@ async def test_full_flow(hass):
         result = await hass.config_entries.flow.async_configure(
             result["flow_id"], {"latitude": 33.5904, "longitude": 130.4017}
         )
+        assert result["step_id"] == "features"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"features": ["forecast", "volcano"]}
+        )
         assert result["type"] is FlowResultType.CREATE_ENTRY
         assert result["data"][CONF_CLASS20] == "4020300"
         assert result["data"]["class10_code"] == "400040"
+        assert result["options"]["features"] == ["forecast", "volcano"]
 
 
 async def test_duplicate_aborts(hass):
@@ -141,7 +146,7 @@ async def test_options_save_keeps_scan_interval(hass):
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert dict(entry.options) == {"scan_interval": 900, "amedas_station": "83216",
                                   "nowcast_custom_location": False, "nowcast_rain_threshold": "1",
-                                  "kikikuru_radius_km": 2.0}
+                                  "kikikuru_radius_km": 2.0, "features": ALL}
 
 
 async def test_options_without_tables(hass):
@@ -156,7 +161,7 @@ async def test_options_without_tables(hass):
         await hass.async_block_till_done()
     assert dict(entry.options) == {"scan_interval": 600, "amedas_station": "83051",
                                   "nowcast_custom_location": False, "nowcast_rain_threshold": "1",
-                                  "kikikuru_radius_km": 2.0}
+                                  "kikikuru_radius_km": 2.0, "features": ALL}
 
 
 def _key(result, name):
@@ -345,3 +350,48 @@ async def test_options_shows_watched_defaults(hass):
     ph = result["description_placeholders"]
     assert ph["rivers"] == "大分県の指定河川すべて"
     assert ph["volcanoes"] == "自動（市町村が対象の火山と 60 km 以内の火山）"
+
+
+ALL = ["forecast", "amedas", "nowcast", "kikikuru", "kozui", "text", "typhoon", "volcano"]
+
+
+async def test_features_default_all(hass):
+    with patch("custom_components.jma_weather.config_flow.fetch_area", return_value=AREA), \
+         patch("custom_components.jma_weather.config_flow._test_warning", return_value=True):
+        result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_OFFICE: "400000"})
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {CONF_CLASS20: "4020300"})
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"latitude": 33.5904, "longitude": 130.4017})
+        key = _key(result, "features")
+        assert key.default() == ALL
+        sel = result["data_schema"].schema[key]
+        assert [o for o in sel.config["options"]] == ALL
+        assert sel.config["multiple"] is True
+        result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+        assert result["options"]["features"] == ALL
+
+
+async def test_options_features(hass):
+    entry = _options_entry(hass, {"scan_interval": 900})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert _key(result, "features").default() == ALL
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {
+            "scan_interval": 900, "features": ["amedas"]})
+        await hass.async_block_till_done()
+    assert entry.options["features"] == ["amedas"]
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert _key(result, "features").default() == ["amedas"]
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {
+            "scan_interval": 900, "features": []})
+        await hass.async_block_till_done()
+    assert entry.options["features"] == []
+
+
+def test_enabled_features():
+    from custom_components.jma_weather.const import enabled_features
+    assert enabled_features({}) == set(ALL)
+    assert enabled_features({"features": ["x", "amedas"]}) == {"amedas"}
+    assert enabled_features({"features": []}) == set()

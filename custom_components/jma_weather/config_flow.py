@@ -22,12 +22,23 @@ from .const import (
     CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_LATITUDE, CONF_LONGITUDE,
     CONF_KIKIKURU_RADIUS, CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD,
     DEFAULT_KIKIKURU_RADIUS,
+    CONF_FEATURES, FEATURES, enabled_features,
     CONF_KOZUI_RIVERS, CONF_OFFICE, CONF_SCAN_INTERVAL, CONF_VOLCANOES, DEFAULT_SCAN_INTERVAL, DOMAIN,
     VOLCANO_LIST_URL, VOLCANO_NEAR_KM, WARNING_FEED_URL,
 )
 from .kozui_parse import load_rivers, river_label, watched_rivers_text
 from .volcano_parse import volcano_points
 from .tables import async_get_table
+
+
+def _features_selector() -> SelectSelector:
+    return SelectSelector(SelectSelectorConfig(
+        options=list(FEATURES), multiple=True, translation_key="features", mode=SelectSelectorMode.LIST))
+
+
+def _ordered(chosen) -> list[str]:
+    """選んだ項目を表の順に（知らないキーは捨てる）。"""
+    return [f for f in FEATURES if f in set(chosen or [])]
 
 
 async def _fetch_json_url(hass, url: str) -> Any:
@@ -61,6 +72,7 @@ class JmaConfigFlow(ConfigFlow, domain=DOMAIN):
         self._office: str = ""
         self._class20: str = ""
         self._area_name: str = ""
+        self._data: dict[str, Any] = {}
 
     async def async_step_user(self, user_input=None) -> ConfigFlowResult:
         session = async_get_clientsession(self.hass)
@@ -104,17 +116,15 @@ class JmaConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_location(self, user_input=None) -> ConfigFlowResult:
         if user_input is not None:
             class10 = resolve_class10(self._area, self._class20)
-            return self.async_create_entry(
-                title=f"JMA {self._area_name}",
-                data={
-                    CONF_OFFICE: self._office,
-                    CONF_CLASS20: self._class20,
-                    CONF_CLASS10: class10,
-                    CONF_AREA_NAME: self._area_name,
-                    CONF_LATITUDE: user_input[CONF_LATITUDE],
-                    CONF_LONGITUDE: user_input[CONF_LONGITUDE],
-                },
-            )
+            self._data = {
+                CONF_OFFICE: self._office,
+                CONF_CLASS20: self._class20,
+                CONF_CLASS10: class10,
+                CONF_AREA_NAME: self._area_name,
+                CONF_LATITUDE: user_input[CONF_LATITUDE],
+                CONF_LONGITUDE: user_input[CONF_LONGITUDE],
+            }
+            return await self.async_step_features()
         return self.async_show_form(
             step_id="location",
             data_schema=vol.Schema(
@@ -127,6 +137,19 @@ class JmaConfigFlow(ConfigFlow, domain=DOMAIN):
                     ),
                 }
             ),
+        )
+
+    async def async_step_features(self, user_input=None) -> ConfigFlowResult:
+        """見る項目を選ぶ（警報・注意報と防災情報は常に見る）。"""
+        if user_input is not None:
+            return self.async_create_entry(
+                title=f"JMA {self._area_name}",
+                data=self._data,
+                options={CONF_FEATURES: _ordered(user_input.get(CONF_FEATURES, []))},
+            )
+        return self.async_show_form(
+            step_id="features",
+            data_schema=vol.Schema({vol.Required(CONF_FEATURES, default=list(FEATURES)): _features_selector()}),
         )
 
     @staticmethod
@@ -187,6 +210,7 @@ class JmaOptionsFlow(OptionsFlow):
             custom = bool(user_input.get(CONF_NOWCAST_CUSTOM, opts.get(CONF_NOWCAST_CUSTOM, False)))
             out: dict[str, Any] = {
                 CONF_SCAN_INTERVAL: user_input[CONF_SCAN_INTERVAL],
+                CONF_FEATURES: _ordered(user_input.get(CONF_FEATURES, sorted(enabled_features(opts)))),
                 CONF_AMEDAS_STATION: user_input.get(CONF_AMEDAS_STATION, current_station),
                 CONF_NOWCAST_CUSTOM: custom,
                 CONF_NOWCAST_THRESHOLD: user_input.get(
@@ -210,7 +234,8 @@ class JmaOptionsFlow(OptionsFlow):
             return self.async_create_entry(title="", data=out)
         current = opts.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
         fields: dict = {
-            vol.Required(CONF_SCAN_INTERVAL, default=current): vol.All(int, vol.Range(min=60))
+            vol.Required(CONF_SCAN_INTERVAL, default=current): vol.All(int, vol.Range(min=60)),
+            vol.Required(CONF_FEATURES, default=_ordered(enabled_features(opts))): _features_selector(),
         }
         tables = await self._tables()
         choices = self._station_choices(*tables) if tables else None

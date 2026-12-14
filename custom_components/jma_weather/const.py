@@ -222,3 +222,16 @@ KOZUI_PARALLEL = 6  # bodies fetched at once (prefecture mode reads every bullet
 EVENT_KOZUI = "jma_weather_kozui"
 CONF_KOZUI_RIVERS = "kozui_rivers"
 CONF_VOLCANOES = "volcanoes"
+
+
+# 地点ごとに選ぶ項目（警報・注意報と防災情報は常に見る）
+CONF_FEATURES = "features"
+FEATURES: tuple[str, ...] = ("forecast", "amedas", "nowcast", "kikikuru", "kozui", "text", "typhoon", "volcano")
+
+
+def enabled_features(options) -> set[str]:
+    """オプションの見る項目。キーが無ければ全部（0.10 以前の地点）。知らないキーは捨てる。"""
+    chosen = options.get(CONF_FEATURES)
+    if chosen is None:
+        return set(FEATURES)
+    return {f for f in chosen if f in FEATURES}
