@@ -395,3 +395,11 @@ def test_enabled_features():
     assert enabled_features({}) == set(ALL)
     assert enabled_features({"features": ["x", "amedas"]}) == {"amedas"}
     assert enabled_features({"features": []}) == set()
+
+
+async def test_options_shows_not_watched(hass):
+    entry = _options_entry(hass, {"scan_interval": 900, "features": ["forecast"]})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+    ph = result["description_placeholders"]
+    assert ph["rivers"] == "見ていません" and ph["volcanoes"] == "見ていません"

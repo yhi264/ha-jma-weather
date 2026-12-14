@@ -278,9 +278,11 @@ class JmaOptionsFlow(OptionsFlow):
             volcano_text = "、".join((points.get(c) or (c, None))[0] for c in chosen)
         else:
             volcano_text = f"自動（市町村が対象の火山と {VOLCANO_NEAR_KM:g} km 以内の火山）"
+        feats = enabled_features(opts)
         placeholders = {
-            "rivers": watched_rivers_text(river_names, self.config_entry.data.get(CONF_OFFICE, "")),
-            "volcanoes": volcano_text,
+            "rivers": (watched_rivers_text(river_names, self.config_entry.data.get(CONF_OFFICE, ""))
+                       if "kozui" in feats else "見ていません"),
+            "volcanoes": volcano_text if "volcano" in feats else "見ていません",
         }
         return self.async_show_form(step_id="init", data_schema=vol.Schema(fields),
                                     description_placeholders=placeholders)
