@@ -29,11 +29,11 @@ AMEDAS_MAX_AGE = dt.timedelta(hours=1)
 async def async_setup_entry(
     hass: HomeAssistant, entry: JmaConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    if "forecast" not in entry.runtime_data.features:
-        return
-    entity = JmaWeather(entry)
-    entry.runtime_data.unique_ids.add(entity.unique_id)
-    async_add_entities([entity])
+    if "forecast" in entry.runtime_data.features:
+        entity = JmaWeather(entry)
+        entry.runtime_data.unique_ids.add(entity.unique_id)
+        async_add_entities([entity])
+    entry.runtime_data.platforms_ready.add("weather")
 
 
 class JmaWeather(SingleCoordinatorWeatherEntity[JmaForecastCoordinator]):

@@ -60,3 +60,44 @@ async def test_all_by_default(hass, setup_nowcast_entry):
     rt = entry.runtime_data
     assert rt.features == {"forecast", "amedas", "nowcast", "kikikuru", "kozui", "text", "typhoon", "volcano"}
     assert f"sensor.jma_weather_{P}_volcano_level" in _ids(hass)
+
+
+async def _set_features(hass, entry, feats):
+    hass.config_entries.async_update_entry(entry, options={**entry.options, "features": feats})
+    await hass.async_block_till_done()
+
+
+async def test_removed_after_turning_off_and_back(hass, setup_volcano_entry):
+    entry, _, _ = await setup_volcano_entry()
+    vl = f"sensor.jma_weather_{P}_volcano_level"
+    assert vl in _ids(hass)
+    await _set_features(hass, entry, ["forecast"])
+    ids = _ids(hass)
+    assert vl not in ids
+    assert f"binary_sensor.jma_weather_{P}_ashfall" not in ids
+    assert f"weather.jma_weather_{P}" in ids
+    assert f"sensor.jma_weather_{P}_warnings" in ids
+    assert f"binary_sensor.jma_weather_{P}_kozui" in ids
+    await _set_features(hass, entry, ["forecast", "volcano"])
+    assert vl in _ids(hass)
+    assert hass.states.get(vl) is not None
+
+
+async def test_disabled_entity_kept(hass, setup_volcano_entry):
+    entry, _, _ = await setup_volcano_entry()
+    reg = er.async_get(hass)
+    w = f"sensor.jma_weather_{P}_volcano_watched"
+    reg.async_update_entity(w, disabled_by=er.RegistryEntryDisabler.USER)
+    await hass.async_block_till_done()
+    await _set_features(hass, entry, ["volcano"])
+    e = reg.async_get(w)
+    assert e is not None and e.disabled_by is er.RegistryEntryDisabler.USER
+
+
+async def test_no_prune_when_a_platform_failed(hass, setup_volcano_entry):
+    from unittest.mock import patch
+    entry, _, _ = await setup_volcano_entry()
+    vl = f"sensor.jma_weather_{P}_volcano_level"
+    with patch("custom_components.jma_weather.weather.async_setup_entry", side_effect=RuntimeError("x")):
+        await _set_features(hass, entry, ["forecast"])
+    assert vl in _ids(hass)  # kept: the weather platform did not report back

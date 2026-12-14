@@ -43,6 +43,9 @@ Settings → Devices & Services → **Add Integration** → **JMA Weather**. The
 1. **Forecast region** (prefecture / 府県予報区) — dropdown
 2. **Municipality** (市町村) — dropdown
 3. **Coordinates** — defaults to your Home Assistant home location (kept for compatibility; the nowcast location is set in the options, see below)
+4. **What to watch** (0.11.0) — tick the items for this location: weather forecast, AMeDAS, nowcast, kikikuru, designated river flood forecasts, text weather information, typhoon, volcano. All are ticked by default. Warnings, advisories and disaster-prevention info (including the `kozui` binary sensor) are always watched.
+
+An unticked item is neither fetched nor created, and its entities are removed from the entity registry. Ticking it again in the options re-creates them with the same entity IDs (names or areas you changed by hand are not restored). Locations set up before 0.11.0 watch everything. Without the weather forecast there is no `weather` entity; without AMeDAS the `weather` entity shows the forecast only.
 
 Options (changeable later): **update interval** in seconds (default `300` = 5 min, minimum `60`). Note: the warning data source is a single nationwide document shared by one coordinator across all locations, so the warning poll interval is taken from the first-configured location; the per-location disaster-info poll honors each location's interval.
 

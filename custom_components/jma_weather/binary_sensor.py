@@ -44,6 +44,7 @@ async def async_setup_entry(
             entities.append(cls(entry))
     entry.runtime_data.unique_ids.update(e.unique_id for e in entities)
     async_add_entities(entities)
+    entry.runtime_data.platforms_ready.add("binary_sensor")
 
 
 class JmaPhenomenonBinarySensor(CoordinatorEntity, BinarySensorEntity):

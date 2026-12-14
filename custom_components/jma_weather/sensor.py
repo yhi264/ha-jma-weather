@@ -59,6 +59,7 @@ async def async_setup_entry(
         entities += [JmaKozuiLevelSensor(entry), JmaKozuiWatchedSensor(entry)]
     entry.runtime_data.unique_ids.update(e.unique_id for e in entities)
     async_add_entities(entities)
+    entry.runtime_data.platforms_ready.add("sensor")
 
 
 class JmaWarningCountSensor(CoordinatorEntity, SensorEntity):

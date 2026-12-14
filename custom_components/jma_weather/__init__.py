@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .kozui_parse import load_rivers
@@ -42,6 +43,7 @@ class JmaRuntimeData:
     kozui: JmaKozuiCoordinator | None
     features: set[str] = field(default_factory=set)
     unique_ids: set[str] = field(default_factory=set)  # entities created in this setup
+    platforms_ready: set[str] = field(default_factory=set)  # platforms whose setup finished
 
 
 type JmaConfigEntry = ConfigEntry[JmaRuntimeData]
@@ -188,8 +190,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         features=feats,
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    _prune_entities(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_reload))
     return True
+
+
+def _prune_entities(hass: HomeAssistant, entry: JmaConfigEntry) -> None:
+    """選ばれていない項目のエンティティを登録から消す（このセットアップで作らなかったもの）。"""
+    rt = entry.runtime_data
+    if rt.platforms_ready != {str(p) for p in PLATFORMS}:
+        # a platform failed to set up: its entities were not counted, so remove nothing
+        return
+    keep = rt.unique_ids
+    reg = er.async_get(hass)
+    for e in er.async_entries_for_config_entry(reg, entry.entry_id):
+        if e.unique_id not in keep:
+            reg.async_remove(e.entity_id)
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
