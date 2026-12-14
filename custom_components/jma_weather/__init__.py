@@ -1,7 +1,7 @@
 """The JMA Weather integration."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
@@ -14,6 +14,7 @@ from .const import (
     CONF_KIKIKURU_RADIUS, CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD, CONF_OFFICE,
     DEFAULT_KIKIKURU_RADIUS,
     CONF_KOZUI_RIVERS, CONF_SCAN_INTERVAL, CONF_VOLCANOES, DEFAULT_SCAN_INTERVAL, DOMAIN,
+    enabled_features,
 )
 from .coordinator import (
     JmaAmedasCoordinator, JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaKikikuruCoordinator,
@@ -31,14 +32,16 @@ class JmaRuntimeData:
 
     warning: JmaWarningCoordinator
     bosai: JmaBosaiFeedCoordinator
-    forecast: JmaForecastCoordinator
-    amedas: JmaAmedasCoordinator
+    forecast: JmaForecastCoordinator | None
+    amedas: JmaAmedasCoordinator | None
     nowcast: JmaNowcastCoordinator
-    kikikuru: JmaKikikuruCoordinator
-    text: JmaTextCoordinator
-    typhoon: JmaTyphoonCoordinator
-    volcano: JmaVolcanoCoordinator
-    kozui: JmaKozuiCoordinator
+    kikikuru: JmaKikikuruCoordinator | None
+    text: JmaTextCoordinator | None
+    typhoon: JmaTyphoonCoordinator | None
+    volcano: JmaVolcanoCoordinator | None
+    kozui: JmaKozuiCoordinator | None
+    features: set[str] = field(default_factory=set)
+    unique_ids: set[str] = field(default_factory=set)  # entities created in this setup
 
 
 type JmaConfigEntry = ConfigEntry[JmaRuntimeData]
@@ -47,6 +50,7 @@ type JmaConfigEntry = ConfigEntry[JmaRuntimeData]
 async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     """config entry をセットアップする。"""
     session = async_get_clientsession(hass)
+    feats = enabled_features(entry.options)
     scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
 
     # 共有警報コーディネーター（HAに1つ）
@@ -80,7 +84,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         class20_code=entry.data[CONF_CLASS20],
         area_name=entry.data.get(CONF_AREA_NAME, ""),
     )
-    await forecast.async_refresh()
+    if "forecast" in feats:
+        await forecast.async_refresh()
 
     # アメダス（地点ごと）。取得に失敗しても entry は止めない
     amedas = JmaAmedasCoordinator(
@@ -92,7 +97,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         area_name=entry.data.get(CONF_AREA_NAME, ""),
         station=entry.options.get(CONF_AMEDAS_STATION, AMEDAS_AUTO),
     )
-    await amedas.async_refresh()
+    if "amedas" in feats:
+        await amedas.async_refresh()
 
     # ナウキャスト（地点ごと）。取得に失敗しても entry は止めない
     loc = entry.options.get(CONF_NOWCAST_LOCATION) if entry.options.get(CONF_NOWCAST_CUSTOM) else None
@@ -107,7 +113,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         location=(loc["latitude"], loc["longitude"]) if loc else None,
         threshold=0.0 if entry.options.get(CONF_NOWCAST_THRESHOLD) == "0" else 1.0,
     )
-    await nowcast.async_refresh()
+    if "nowcast" in feats:
+        await nowcast.async_refresh()
 
     # キキクル（地点ごと、ナウキャストの座標）。取得に失敗しても entry は止めない
     kikikuru = JmaKikikuruCoordinator(
@@ -118,7 +125,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         nowcast=nowcast,
         radius_km=float(entry.options.get(CONF_KIKIKURU_RADIUS, DEFAULT_KIKIKURU_RADIUS)),
     )
-    await kikikuru.async_refresh()
+    if "kikikuru" in feats:
+        await kikikuru.async_refresh()
 
     # 文章の気象情報（地点ごと）。取得に失敗しても entry は止めない
     text = JmaTextCoordinator(
@@ -129,7 +137,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         class20_code=entry.data[CONF_CLASS20],
         area_name=entry.data.get(CONF_AREA_NAME, ""),
     )
-    await text.async_refresh()
+    if "text" in feats:
+        await text.async_refresh()
 
     # 台風（地点ごと、ナウキャストの座標）。取得に失敗しても entry は止めない
     typhoon = JmaTyphoonCoordinator(
@@ -140,7 +149,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         area_name=entry.data.get(CONF_AREA_NAME, ""),
         nowcast=nowcast,
     )
-    await typhoon.async_refresh()
+    if "typhoon" in feats:
+        await typhoon.async_refresh()
 
     # 火山（地点ごと、ナウキャストの座標）。取得に失敗しても entry は止めない
     volcano = JmaVolcanoCoordinator(
@@ -151,7 +161,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         nowcast=nowcast,
         volcanoes=list(entry.options.get(CONF_VOLCANOES, [])),
     )
-    await volcano.async_refresh()
+    if "volcano" in feats:
+        await volcano.async_refresh()
 
     # 指定河川洪水予報（府県で受けるか、選んだ川だけ）。取得に失敗しても entry は止めない
     kozui = JmaKozuiCoordinator(
@@ -162,12 +173,19 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         area_name=entry.data.get(CONF_AREA_NAME, ""),
         rivers=list(entry.options.get(CONF_KOZUI_RIVERS, [])),
     )
-    await kozui.async_refresh()
+    if "kozui" in feats:
+        await kozui.async_refresh()
     await hass.async_add_executor_job(load_rivers)  # cached for the watched-rivers sensor
 
+    def on(key: str, c):
+        return c if key in feats else None  # an unchosen coordinator is never refreshed or listened to
+
+    # nowcast stays as an object even when unchosen: kikikuru, typhoon and volcano read its location
     entry.runtime_data = JmaRuntimeData(
-        warning=warning, bosai=bosai, forecast=forecast, amedas=amedas, nowcast=nowcast,
-        kikikuru=kikikuru, text=text, typhoon=typhoon, volcano=volcano, kozui=kozui,
+        warning=warning, bosai=bosai, forecast=on("forecast", forecast), amedas=on("amedas", amedas),
+        nowcast=nowcast, kikikuru=on("kikikuru", kikikuru), text=on("text", text),
+        typhoon=on("typhoon", typhoon), volcano=on("volcano", volcano), kozui=on("kozui", kozui),
+        features=feats,
     )
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     entry.async_on_unload(entry.add_update_listener(_async_reload))

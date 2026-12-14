@@ -234,3 +234,14 @@ async def test_missing_level_feature_ignored(hass):
     c = _coord(hass, fake)
     await c.async_refresh()
     assert c.data["river"]["level"] == 0
+
+
+async def test_event_river_level_one_has_no_alert_level(hass):
+    events = async_capture_events(hass, EVENT_KIKIKURU)
+    fake = KikikuruFake()
+    c = _coord(hass, fake)
+    await c.async_refresh()
+    await _step(c, fake, river=[({"level": 1, "fcstAreaNameJP": "B川"}, _line(0.5))])
+    await hass.async_block_till_done()
+    r = events[-1].data
+    assert r["level"] == 1 and r["label"] == "段階1" and r["alert_level"] is None

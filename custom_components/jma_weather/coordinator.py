@@ -816,7 +816,9 @@ def _feature_level(props: dict) -> int | None:
 def _alert_level(element: str, level: int | None) -> int | None:
     if not level:
         return None
-    return level if element == "river" else level + 1
+    if element == "river":
+        return level if level >= 2 else None  # level 1 is below 氾濫注意
+    return level + 1
 
 
 def _label(element: str, level: int | None) -> str | None:

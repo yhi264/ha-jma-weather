@@ -36,11 +36,13 @@ async def async_setup_entry(
         for p in PHENOMENA
     ]
     entities += [JmaBosaiBinarySensor(entry, *cfg) for cfg in _BOSAI_SENSORS]
-    entities.append(JmaRainBinarySensor(entry))
-    entities.append(JmaNowcastRainBinarySensor(entry))
-    entities.append(JmaKikikuruAlertBinarySensor(entry))
-    entities.append(JmaSenjoBinarySensor(entry))
-    entities += [JmaTyphoonStormBinarySensor(entry), JmaAshfallBinarySensor(entry)]
+    on = entry.runtime_data.features
+    for key, cls in (("amedas", JmaRainBinarySensor), ("nowcast", JmaNowcastRainBinarySensor),
+                     ("kikikuru", JmaKikikuruAlertBinarySensor), ("text", JmaSenjoBinarySensor),
+                     ("typhoon", JmaTyphoonStormBinarySensor), ("volcano", JmaAshfallBinarySensor)):
+        if key in on:
+            entities.append(cls(entry))
+    entry.runtime_data.unique_ids.update(e.unique_id for e in entities)
     async_add_entities(entities)
 
 
@@ -94,10 +96,13 @@ class JmaKozuiPhenomenonBinarySensor(JmaPhenomenonBinarySensor):
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
-        self.async_on_remove(self._kozui.async_add_listener(self.async_write_ha_state))
+        if self._kozui is not None:
+            self.async_on_remove(self._kozui.async_add_listener(self.async_write_ha_state))
 
     def _rivers(self) -> list[dict]:
         # the last good state is kept through a failed fetch (rivers age out after 48 h)
+        if self._kozui is None:  # designated river forecasts are not watched here
+            return []
         return (self._kozui.data or {}).get("rivers", [])
 
     @property

@@ -38,15 +38,26 @@ _EMPTY = {"count": 0, "summary": "なし", "warnings": [],
 async def async_setup_entry(
     hass: HomeAssistant, entry: JmaConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
+    on = entry.runtime_data.features
     entities: list[SensorEntity] = [JmaWarningCountSensor(entry)]
-    entities += [JmaForecastSensor(entry, d) for d in FORECAST_SENSORS]
-    entities += [JmaAmedasSensor(entry, d) for d in AMEDAS_SENSORS]
-    entities += [JmaNowcastSensor(entry, d) for d in NOWCAST_SENSORS]
-    entities += [JmaKikikuruSensor(entry, k) for k in KIKIKURU_SENSORS]
-    entities += [JmaTextSensor(entry, k) for k in TEXT_SENSORS]
-    entities += [JmaTyphoonProbSensor(entry, k) for k in TYPHOON_PROB_SENSORS]
-    entities += [JmaTyphoonDistanceSensor(entry), JmaVolcanoLevelSensor(entry), JmaVolcanoWatchedSensor(entry)]
-    entities += [JmaKozuiLevelSensor(entry), JmaKozuiWatchedSensor(entry)]
+    if "forecast" in on:
+        entities += [JmaForecastSensor(entry, d) for d in FORECAST_SENSORS]
+    if "amedas" in on:
+        entities += [JmaAmedasSensor(entry, d) for d in AMEDAS_SENSORS]
+    if "nowcast" in on:
+        entities += [JmaNowcastSensor(entry, d) for d in NOWCAST_SENSORS]
+    if "kikikuru" in on:
+        entities += [JmaKikikuruSensor(entry, k) for k in KIKIKURU_SENSORS]
+    if "text" in on:
+        entities += [JmaTextSensor(entry, k) for k in TEXT_SENSORS]
+    if "typhoon" in on:
+        entities += [JmaTyphoonProbSensor(entry, k) for k in TYPHOON_PROB_SENSORS]
+        entities.append(JmaTyphoonDistanceSensor(entry))
+    if "volcano" in on:
+        entities += [JmaVolcanoLevelSensor(entry), JmaVolcanoWatchedSensor(entry)]
+    if "kozui" in on:
+        entities += [JmaKozuiLevelSensor(entry), JmaKozuiWatchedSensor(entry)]
+    entry.runtime_data.unique_ids.update(e.unique_id for e in entities)
     async_add_entities(entities)
 
 

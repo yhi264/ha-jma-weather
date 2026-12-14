@@ -29,7 +29,11 @@ AMEDAS_MAX_AGE = dt.timedelta(hours=1)
 async def async_setup_entry(
     hass: HomeAssistant, entry: JmaConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
-    async_add_entities([JmaWeather(entry)])
+    if "forecast" not in entry.runtime_data.features:
+        return
+    entity = JmaWeather(entry)
+    entry.runtime_data.unique_ids.add(entity.unique_id)
+    async_add_entities([entity])
 
 
 class JmaWeather(SingleCoordinatorWeatherEntity[JmaForecastCoordinator]):
@@ -55,9 +59,12 @@ class JmaWeather(SingleCoordinatorWeatherEntity[JmaForecastCoordinator]):
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         # いまの値はアメダスのコーディネーターから。その更新でも書き直す
-        self.async_on_remove(self._amedas.async_add_listener(self._handle_coordinator_update))
+        if self._amedas is not None:
+            self.async_on_remove(self._amedas.async_add_listener(self._handle_coordinator_update))
 
     def _amedas_data(self) -> dict | None:
+        if self._amedas is None:  # AMeDAS is not watched here: the forecast alone
+            return None
         data = self._amedas.data if self._amedas.last_update_success else None
         if not data or data.get("observed_at") is None:
             return None
