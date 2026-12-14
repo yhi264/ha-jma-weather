@@ -64,9 +64,13 @@ def _level_of(code: str) -> int | None:
 
 
 def levels_for(
-    warning_json: list, city: str, point: LatLon | None, points: dict, near_km: float = 60
+    warning_json: list, city: str, point: LatLon | None, points: dict, near_km: float = 60,
+    selected: set[str] | None = None,
 ) -> dict[str, Any]:
-    """市町村が対象の火山と、地点から near_km 以内の火山の、噴火警戒レベルの最大と一覧。"""
+    """市町村が対象の火山と、地点から near_km 以内の火山の、噴火警戒レベルの最大と一覧。
+
+    selected を渡すと、近くの火山の代わりに選んだ火山を見る（距離を問わない）。市町村が対象の火山は常に見る。
+    """
     volcanoes: list[dict[str, Any]] = []
     latest = ""
     for e in warning_json or []:
@@ -89,6 +93,10 @@ def levels_for(
             dist = round(distance_km(point, points[vcode][1]), 1)
         if city in cities:
             relation = "target"
+        elif selected:
+            if vcode not in selected:
+                continue
+            relation = "selected"
         elif dist is not None and dist <= near_km:
             relation = "nearby"
         else:

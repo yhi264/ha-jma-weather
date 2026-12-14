@@ -95,6 +95,8 @@ _TABLES = {
         json.loads((FIX / "amedastable_min.json").read_text(encoding="utf-8")),
     "https://www.jma.go.jp/bosai/forecast/const/forecast_area.json":
         json.loads((FIX / "forecast_area_min.json").read_text(encoding="utf-8")),
+    "https://www.jma.go.jp/bosai/volcano/const/volcano_list.json":
+        json.loads((FIX / "volcano_list_min.json").read_text(encoding="utf-8")),
 }
 
 
@@ -290,3 +292,56 @@ async def test_options_rivers_can_be_cleared(hass):
         result = await hass.config_entries.options.async_configure(result["flow_id"], {"scan_interval": 900})
         await hass.async_block_till_done()
     assert "kozui_rivers" not in entry.options
+
+
+async def test_options_volcanoes(hass):
+    entry = _options_entry(hass, {"scan_interval": 900})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        sel = result["data_schema"].schema[_key(result, "volcanoes")]
+        opts = {o["value"]: o["label"] for o in sel.config["options"]}
+        assert opts["503"] == "阿蘇山"
+        assert sel.config["multiple"] is True
+        assert _key(result, "volcanoes").description["suggested_value"] == []
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {
+            "scan_interval": 900, "volcanoes": ["503"]})
+        await hass.async_block_till_done()
+    assert entry.options["volcanoes"] == ["503"]
+
+
+async def test_options_volcanoes_can_be_cleared(hass):
+    entry = _options_entry(hass, {"scan_interval": 900, "volcanoes": ["503"]})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert _key(result, "volcanoes").description["suggested_value"] == ["503"]
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"scan_interval": 900})
+        await hass.async_block_till_done()
+    assert "volcanoes" not in entry.options
+
+
+async def test_options_volcanoes_hidden_without_list(hass):
+    entry = _options_entry(hass, {"scan_interval": 900, "volcanoes": ["503"]})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fail_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        assert not any(str(k) == "volcanoes" for k in result["data_schema"].schema)
+        result = await hass.config_entries.options.async_configure(result["flow_id"], {"scan_interval": 900})
+        await hass.async_block_till_done()
+    assert entry.options["volcanoes"] == ["503"]  # kept when the field could not be shown
+
+
+async def test_options_shows_watched(hass):
+    entry = _options_entry(hass, {"scan_interval": 900, "kozui_rivers": ["890904000100"], "volcanoes": ["503"]})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+    ph = result["description_placeholders"]
+    assert ph["rivers"] == "六角川"
+    assert ph["volcanoes"] == "阿蘇山"
+
+
+async def test_options_shows_watched_defaults(hass):
+    entry = _options_entry(hass, {"scan_interval": 900})
+    with patch("custom_components.jma_weather.config_flow._fetch_json_url", _fake_fetch):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+    ph = result["description_placeholders"]
+    assert ph["rivers"] == "大分県の指定河川すべて"
+    assert ph["volcanoes"] == "自動（市町村が対象の火山と 60 km 以内の火山）"

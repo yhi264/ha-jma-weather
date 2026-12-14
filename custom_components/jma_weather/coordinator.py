@@ -1353,6 +1353,7 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         class20_code: str,
         area_name: str,
         nowcast: JmaNowcastCoordinator,
+        volcanoes: list[str] | None = None,
     ) -> None:
         super().__init__(
             hass,
@@ -1364,6 +1365,7 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._class20_code = class20_code
         self._area_name = area_name
         self._nowcast = nowcast
+        self._selected = set(volcanoes or [])  # empty: target and nearby volcanoes (auto)
         self._ttl = VOLCANO_TTL
         self._first = True
         self._failed = False
@@ -1431,9 +1433,12 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("volcano location unavailable: %s", type(err).__name__)
             point = None
-        levels = levels_for(warn, self._class20_code, point, points, VOLCANO_NEAR_KM)
+        levels = levels_for(warn, self._class20_code, point, points, VOLCANO_NEAR_KM,
+                            selected=self._selected or None)
 
         def near(code: str) -> bool:
+            if self._selected:
+                return code in self._selected
             return point is not None and code in points and gc_km(point, points[code][1]) <= VOLCANO_NEAR_KM
 
         emit = not self._first and not self._failed
@@ -1488,7 +1493,8 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             ashfall = False
             if amount is not None:
                 ash = {k: v for k, v in amount.items() if k != "code"}
-        return {**levels, "ashfall": ashfall, "ash": ash}
+        return {**levels, "ashfall": ashfall, "ash": ash,
+                "mode": "selected" if self._selected else "auto"}
 
     def _maybe_fire(self, product: str, r: dict, near) -> None:
         city = self._class20_code

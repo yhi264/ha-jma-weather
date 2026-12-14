@@ -22,10 +22,11 @@ from .const import (
     CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_LATITUDE, CONF_LONGITUDE,
     CONF_KIKIKURU_RADIUS, CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD,
     DEFAULT_KIKIKURU_RADIUS,
-    CONF_KOZUI_RIVERS, CONF_OFFICE, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
-    WARNING_FEED_URL,
+    CONF_KOZUI_RIVERS, CONF_OFFICE, CONF_SCAN_INTERVAL, CONF_VOLCANOES, DEFAULT_SCAN_INTERVAL, DOMAIN,
+    VOLCANO_LIST_URL, VOLCANO_NEAR_KM, WARNING_FEED_URL,
 )
-from .kozui_parse import load_rivers, river_label
+from .kozui_parse import load_rivers, river_label, watched_rivers_text
+from .volcano_parse import volcano_points
 from .tables import async_get_table
 
 
@@ -137,6 +138,8 @@ class JmaConfigFlow(ConfigFlow, domain=DOMAIN):
 class JmaOptionsFlow(OptionsFlow):
     """更新間隔とアメダスの観測所を変える options flow。"""
 
+    _volcano_field = False  # whether the volcano selector was shown (the list could be fetched)
+
     async def _tables(self) -> tuple[dict, dict] | None:
         """観測所の表と予報の地域の表。引けなければ None。"""
         hass = self.hass
@@ -194,6 +197,12 @@ class JmaOptionsFlow(OptionsFlow):
             rivers = list(user_input.get(CONF_KOZUI_RIVERS, []))  # left out when the selection is emptied
             if rivers:  # an empty choice is stored as no key (prefecture mode)
                 out[CONF_KOZUI_RIVERS] = rivers
+            if self._volcano_field:
+                volcanoes = list(user_input.get(CONF_VOLCANOES, []))
+            else:  # the list could not be fetched: keep the saved choice
+                volcanoes = list(opts.get(CONF_VOLCANOES, []))
+            if volcanoes:  # empty: automatic (target and nearby volcanoes)
+                out[CONF_VOLCANOES] = volcanoes
             loc = user_input.get(CONF_NOWCAST_LOCATION) or opts.get(CONF_NOWCAST_LOCATION)
             if custom and loc:
                 out[CONF_NOWCAST_LOCATION] = {
@@ -227,4 +236,35 @@ class JmaOptionsFlow(OptionsFlow):
             SelectSelectorConfig(
                 options=[{"value": c, "label": river_label(c, n)} for c, n in names.items()],
                 multiple=True, mode=SelectSelectorMode.DROPDOWN))
-        return self.async_show_form(step_id="init", data_schema=vol.Schema(fields))
+        chosen = list(opts.get(CONF_VOLCANOES, []))
+        points = await self._volcano_points()
+        self._volcano_field = bool(points)
+        if points:
+            fields[vol.Optional(CONF_VOLCANOES, description={"suggested_value": chosen})] = SelectSelector(
+                SelectSelectorConfig(
+                    options=[{"value": c, "label": n} for c, (n, _ll) in
+                             sorted(points.items(), key=lambda kv: kv[0])],
+                    multiple=True, mode=SelectSelectorMode.DROPDOWN))
+        river_names = [names.get(c, c) for c in opts.get(CONF_KOZUI_RIVERS, [])]
+        if chosen:
+            volcano_text = "、".join((points.get(c) or (c, None))[0] for c in chosen)
+        else:
+            volcano_text = f"自動（市町村が対象の火山と {VOLCANO_NEAR_KM:g} km 以内の火山）"
+        placeholders = {
+            "rivers": watched_rivers_text(river_names, self.config_entry.data.get(CONF_OFFICE, "")),
+            "volcanoes": volcano_text,
+        }
+        return self.async_show_form(step_id="init", data_schema=vol.Schema(fields),
+                                    description_placeholders=placeholders)
+
+    async def _volcano_points(self) -> dict:
+        """火山の一覧（コード → (名前, 座標)）。引けなければ空。"""
+        hass = self.hass
+
+        async def fetch(url: str) -> Any:
+            return await _fetch_json_url(hass, url)
+
+        try:
+            return volcano_points(await async_get_table(hass, VOLCANO_LIST_URL, fetch))
+        except Exception:  # noqa: BLE001
+            return {}

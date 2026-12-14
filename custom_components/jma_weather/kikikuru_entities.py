@@ -25,7 +25,9 @@ ALERT_FROM = {"land": 2, "inund": 2, "flood": 2, "river": 3}
 def _alert_level(key: str, level: int | None) -> int | None:
     if not level:
         return None
-    return level if key == "river" else level + 1
+    if key == "river":
+        return level if level >= 2 else None  # level 1 is below 氾濫注意
+    return level + 1
 
 
 class _KikikuruBase(CoordinatorEntity):

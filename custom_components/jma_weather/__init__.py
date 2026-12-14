@@ -8,11 +8,12 @@ from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .kozui_parse import load_rivers
 from .const import (
     AMEDAS_AUTO, CONF_AMEDAS_STATION, CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20,
     CONF_KIKIKURU_RADIUS, CONF_NOWCAST_CUSTOM, CONF_NOWCAST_LOCATION, CONF_NOWCAST_THRESHOLD, CONF_OFFICE,
     DEFAULT_KIKIKURU_RADIUS,
-    CONF_KOZUI_RIVERS, CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL, DOMAIN,
+    CONF_KOZUI_RIVERS, CONF_SCAN_INTERVAL, CONF_VOLCANOES, DEFAULT_SCAN_INTERVAL, DOMAIN,
 )
 from .coordinator import (
     JmaAmedasCoordinator, JmaBosaiFeedCoordinator, JmaForecastCoordinator, JmaKikikuruCoordinator,
@@ -148,6 +149,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         class20_code=entry.data[CONF_CLASS20],
         area_name=entry.data.get(CONF_AREA_NAME, ""),
         nowcast=nowcast,
+        volcanoes=list(entry.options.get(CONF_VOLCANOES, [])),
     )
     await volcano.async_refresh()
 
@@ -161,6 +163,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         rivers=list(entry.options.get(CONF_KOZUI_RIVERS, [])),
     )
     await kozui.async_refresh()
+    await hass.async_add_executor_job(load_rivers)  # cached for the watched-rivers sensor
 
     entry.runtime_data = JmaRuntimeData(
         warning=warning, bosai=bosai, forecast=forecast, amedas=amedas, nowcast=nowcast,

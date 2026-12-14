@@ -138,3 +138,19 @@ def river_label(code: str, name: str) -> str:
     if region is None and head.isdigit() and 1 <= int(head) <= 47:
         region = _PREFS[int(head) - 1]
     return f"{name}（{region}）" if region else name
+
+
+def prefecture_name(office_code: str) -> str:
+    """府県予報区のコードの頭 2 桁から都道府県名。分からなければ空。"""
+    head = (office_code or "")[:2]
+    if head.isdigit() and 1 <= int(head) <= 47:
+        return _PREFS[int(head) - 1]
+    return ""
+
+
+def watched_rivers_text(names: list[str], office_code: str) -> str:
+    """見張る川の表示（選んだ川の名前、空なら府県の指定河川すべて）。"""
+    if names:
+        return "、".join(names)
+    pref = prefecture_name(office_code)
+    return f"{pref}の指定河川すべて" if pref else "府県の指定河川すべて"

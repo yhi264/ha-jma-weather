@@ -157,3 +157,15 @@ def test_ash_heavy_window_is_its_own():
     assert c["until"] == dt.datetime(2021, 5, 14, 18, 0, tzinfo=JST)
     assert c["heavy_from"] == dt.datetime(2021, 5, 14, 12, 0, tzinfo=JST)
     assert c["heavy_until"] == dt.datetime(2021, 5, 14, 13, 0, tzinfo=JST)
+
+
+def test_levels_selected_volcanoes():
+    """Selected volcanoes are watched whatever the distance; unselected nearby ones are not."""
+    r = levels_for(WARN, "4420800", FUKUOKA, POINTS, selected={"503"})  # 阿蘇山 is ~100 km away
+    assert [v["code"] for v in r["volcanoes"]] == ["503"]
+    assert r["volcanoes"][0]["relation"] == "selected"
+    assert r["level"] == 2
+    r = levels_for(WARN, "4420800", TAKETA, POINTS, selected={"329"})  # 阿蘇山 is near but not chosen
+    assert [v["code"] for v in r["volcanoes"]] == ["329"]
+    r = levels_for(WARN, "4321400", MIYAZAKI, POINTS, selected={"329"})  # 阿蘇市: its target is always kept
+    assert {v["code"]: v["relation"] for v in r["volcanoes"]} == {"503": "target", "329": "selected"}

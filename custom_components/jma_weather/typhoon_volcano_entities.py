@@ -142,3 +142,26 @@ class JmaAshfallBinarySensor(_Base, BinarySensorEntity):
         until = a.get("until")
         return {"amount": a.get("amount"), "volcano": a.get("volcano"),
                 "until": until.isoformat() if until else None, "source": a.get("source")}
+
+
+class JmaVolcanoWatchedSensor(_Base, SensorEntity):
+    """見ている火山の名前（自動: 市町村が対象の火山と近くの火山。選んだときは対象の火山と選んだ火山）。"""
+
+    def __init__(self, entry) -> None:
+        super().__init__(entry, entry.runtime_data.volcano, "sensor", "volcano_watched",
+                         "見張る火山", "mdi:image-filter-hdr")
+
+    @property
+    def native_value(self) -> str | None:
+        if not self.coordinator.data:
+            return None
+        from .kozui_entities import join_names
+        return join_names([v.get("name") or v.get("code", "") for v in self._d.get("volcanoes") or []])
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {
+            "mode": self._d.get("mode", "auto"),
+            "volcanoes": [{k: v.get(k) for k in ("name", "code", "relation", "distance_km")}
+                          for v in self._d.get("volcanoes") or []],
+        }

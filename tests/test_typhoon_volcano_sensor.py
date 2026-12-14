@@ -89,3 +89,23 @@ async def test_ashfall_binary(hass, setup_volcano_entry):
     assert a.attributes["volcano"] == "桜島"
     assert a.attributes["source"] == "forecast"
     assert a.attributes["until"] == "2021-05-14T13:31:00+09:00"
+
+
+W = "sensor.jma_weather_4420100_volcano_watched"
+
+
+async def test_volcano_watched_auto_none(hass, setup_volcano_entry):
+    await setup_volcano_entry()
+    st = hass.states.get(W)
+    assert st.state == "なし"
+    assert st.attributes["mode"] == "auto"
+    assert st.attributes["volcanoes"] == []
+
+
+async def test_volcano_watched_selected(hass, setup_volcano_entry):
+    entry, vfake, vnow = await setup_volcano_entry({"volcanoes": ["503"]})
+    st = hass.states.get(W)
+    assert st.state == "阿蘇山"
+    assert st.attributes["mode"] == "selected"
+    assert st.attributes["volcanoes"][0]["name"] == "阿蘇山"
+    assert hass.states.get(L).state == "2"

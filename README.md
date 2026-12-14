@@ -278,7 +278,7 @@ JMA's キキクル (risk distribution) for landslides, inundation and river floo
 | `sensor.jma_weather_<class20>_ks_land` | 0 none, 1 caution (注意), 2 warning (警戒), 3 danger (危険), 4 disaster imminent (災害切迫) |
 | `sensor.jma_weather_<class20>_ks_inund` | same |
 | `sensor.jma_weather_<class20>_ks_flood` | same, for the nearby rivers |
-| `sensor.jma_weather_<class20>_ks_river` | 0 none, 2 氾濫注意, 3 氾濫警戒, 4 氾濫危険, 5 氾濫発生 |
+| `sensor.jma_weather_<class20>_ks_river` | 0 none, 1 below 氾濫注意 (0.10.1: label only, no `alert_level`), 2 氾濫注意, 3 氾濫警戒, 4 氾濫危険, 5 氾濫発生 |
 | `binary_sensor.jma_weather_<class20>_ks_alert` | `on` when any of the above is at warning level 3 equivalent or higher (`land`/`inund`/`flood` ≥ 2, `river` ≥ 3); attribute `elements` |
 
 Attributes: `label` (Japanese name), `alert_level` (警戒レベル equivalent), `basetime`, `location_source`; `radius_km` on `flood` and `river`; `areas` (forecast section names) on `river`. When an element cannot be read or the data is more than 30 minutes old it is `unknown`, and `ks_alert` is `unknown` rather than `off` unless another element is already at warning level.
@@ -355,7 +355,10 @@ Per location: the probability of entering a typhoon's storm area, the nearest ty
 | `sensor.jma_weather_<class20>_typhoon_distance` | Distance (km) to the nearest typhoon centre; unknown when there is none |
 | `binary_sensor.jma_weather_<class20>_typhoon_storm` | `on` while you are inside a typhoon's storm area |
 | `sensor.jma_weather_<class20>_volcano_level` | Highest volcanic alert level among volcanoes whose warning targets your municipality or that lie within 60 km; 0 when none |
+| `sensor.jma_weather_<class20>_volcano_watched` (0.10.1) | Names of the volcanoes being watched (`なし` when none). Attributes: `mode` (`auto` / `selected`), `volcanoes` (`name`, `code`, `relation`, `distance_km`) |
 | `binary_sensor.jma_weather_<class20>_ashfall` | `on` while an ashfall forecast of "moderate" or more (0.1 mm or more in the new format), or a volcanic ash warning/advisory, covers your municipality |
+
+**Choosing volcanoes (0.10.1):** the option "Volcanoes to watch" replaces the 60 km rule with the volcanoes you choose (at any distance; `relation` is `selected`). Volcanoes whose warning targets your municipality are always watched. Eruption-flash events follow the same choice.
 
 ### `jma_weather_typhoon`
 
@@ -377,12 +380,14 @@ Flood forecast bulletins for rivers designated by the national or prefectural go
 | Entity | Value |
 |---|---|
 | `sensor.jma_weather_<class20>_kozui_level` | Highest level among the watched rivers: 0 none, 2 caution, 3 warning, 4 danger, 5 flooding. `unknown` when unavailable |
+| `sensor.jma_weather_<class20>_kozui_watched` (0.10.1) | Names of the chosen rivers, or `<prefecture>の指定河川すべて` in prefecture mode. Attributes: `mode`, `rivers`, `codes`, `prefecture` |
 | `binary_sensor.jma_weather_<class20>_kozui` (existing) | `on` while any watched river is at Level 2 or above (also `on` for old-format flood warnings/advisories) |
 
 Attributes: `kozui_level` has `rivers` (per active river: `code`, `name`, `level`, `kind`, `condition`, `headline`, `report_datetime`), `mode` (`prefecture` / `selected`) and `watched`. The `kozui` binary sensor also has `rivers`.
 A river with no bulletin in the last 48 hours is no longer listed as active. While fetching fails, `kozui_level` is `unknown` but the `kozui` binary sensor keeps the last known rivers.
 
 The kikikuru `ks_river` sensor (0.7.0) reads the risk map near the nowcast point; this one reads the bulletins.
+The options dialog shows the rivers and volcanoes currently watched (0.10.1). JMA publishes no table of which designated rivers belong to which prefecture, so prefecture mode cannot list the rivers by name before a bulletin arrives.
 
 ### `jma_weather_kozui` — a new bulletin
 

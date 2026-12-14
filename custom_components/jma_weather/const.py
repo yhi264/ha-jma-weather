@@ -221,3 +221,4 @@ KOZUI_MAX_AGE_H = 48
 KOZUI_PARALLEL = 6  # bodies fetched at once (prefecture mode reads every bulletin in the window)
 EVENT_KOZUI = "jma_weather_kozui"
 CONF_KOZUI_RIVERS = "kozui_rivers"
+CONF_VOLCANOES = "volcanoes"

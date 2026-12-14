@@ -74,3 +74,33 @@ async def test_kozui_binary_keeps_rivers_during_failure(hass, setup_kozui_entry)
     await _refresh(hass, entry)
     assert hass.states.get(KZ).state == "on"
     assert hass.states.get(LV).state == "unknown"
+
+
+WT = "sensor.jma_weather_4420100_kozui_watched"
+
+
+async def test_watched_prefecture(hass, setup_kozui_entry):
+    await setup_kozui_entry()
+    s = hass.states.get(WT)
+    assert s.state == "大分県の指定河川すべて"
+    assert s.attributes["mode"] == "prefecture"
+    assert s.attributes["prefecture"] == "大分県"
+    assert s.attributes["rivers"] == []
+
+
+async def test_watched_selected(hass, setup_kozui_entry):
+    await setup_kozui_entry({"kozui_rivers": ["890904000100", "890906000104"]})
+    s = hass.states.get(WT)
+    assert s.state == "六角川、筑後川上中流部"
+    assert s.attributes["mode"] == "selected"
+    assert s.attributes["codes"] == ["890904000100", "890906000104"]
+
+
+def test_watched_text_is_cut():
+    from custom_components.jma_weather.kozui_entities import join_names
+    names = [f"とても長い名前の川{i:03d}" for i in range(40)]
+    out = join_names(names)
+    assert len(out) <= 255
+    shown = out.count("、") + 1
+    assert out.endswith(f" ほか{40 - shown}")
+    assert join_names([]) == "なし"
