@@ -1,11 +1,14 @@
 """ナウキャストのコーディネーター（JmaNowcastCoordinator）の試験。タイルは試験の中で合成する。"""
 import datetime as dt
+import logging
 
 from homeassistant.config_entries import ConfigEntryState
 from pytest_homeassistant.common import async_capture_events
 
 from custom_components.jma_weather.const import EVENT_NOWCAST
 from custom_components.jma_weather.coordinator import JmaNowcastCoordinator
+
+from custom_components.jma_weather.nowcast_parse import tile_pixel
 
 from nowcast_fake import B0, OITA, OITA_STATION, Fake
 
@@ -220,3 +223,37 @@ async def test_unknown_now_colour_thunder_is_missing(hass):
     await c.async_refresh()
     assert c.last_update_success
     assert c.data["thunder"]["missing"] is True and c.data["thunder"]["now"] is None
+
+
+def _no_tile_in_log(caplog, c, fake):
+    x, y, *_ = tile_pixel(*OITA, 10)
+    assert f"/{x}/{y}." not in caplog.text
+    assert f"/{x}/{y}" not in caplog.text
+    assert "HTTP 403" in caplog.text
+    if c.last_exception is not None:
+        assert f"/{x}/{y}" not in str(c.last_exception)
+        assert c.last_exception.__cause__ is None
+
+
+async def test_tile_http_error_log_has_no_tile(hass, caplog):
+    """雨のタイルが 403 でも、ログ（DEBUG・例外の連鎖を含む）にタイルの x/y が出ない。"""
+    fake = Fake(OITA)
+    fake.http_status = 403
+    fake.fail_elements = {"hrpns"}
+    c = _coord(hass, fake, location=OITA)
+    with caplog.at_level(logging.DEBUG):
+        await c.async_refresh()
+    assert not c.last_update_success
+    _no_tile_in_log(caplog, c, fake)
+
+
+async def test_thunder_tile_http_error_log_has_no_tile(hass, caplog):
+    """雷だけ 403 のときも同じ。雨は取れる。"""
+    fake = Fake(OITA)
+    fake.http_status = 403
+    fake.fail_elements = {"thns"}
+    c = _coord(hass, fake, location=OITA)
+    with caplog.at_level(logging.DEBUG):
+        await c.async_refresh()
+    assert c.last_update_success
+    _no_tile_in_log(caplog, c, fake)

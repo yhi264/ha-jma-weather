@@ -133,6 +133,20 @@ from .text_parse import body_names, center_of, latest_report, parse_text_xml, ro
 
 _LOGGER = logging.getLogger(__name__)
 
+def _err_text(err: BaseException) -> str:
+    """ログ用の例外の文字列。URL（タイル・観測所など場所の手がかり）を含めない。"""
+    if isinstance(err, aiohttp.ClientResponseError):
+        return f"HTTP {err.status}"
+    if isinstance(err, UpdateFailed):
+        return str(err)
+    return type(err).__name__
+
+
+def _coordinator_name(kind: str, log_id: str) -> str:
+    """コーディネーターのログ名。市町村コードを含めず、エントリー ID の先頭 6 文字で区別する。"""
+    return f"{DOMAIN}_{kind}_{log_id}" if log_id else f"{DOMAIN}_{kind}"
+
+
 class _EventsAfterUpdate:
     """イベントを待ち行列に積み、状態の更新（リスナーの通知）の後に流す mixin。
 
@@ -204,7 +218,7 @@ class JmaWarningCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         except UpdateFailed:
             raise
         except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"JMA warning(R06) fetch failed: {err}") from err
+            raise UpdateFailed(f"JMA warning(R06) fetch failed: {_err_text(err)}") from None
         data = parse_warnings_r06(xml_text, set(self._areas))
         last_rdt = next(iter(self._last.values()), {}).get("report_datetime", "")
         new_rdt = next(iter(data.values()), {}).get("report_datetime", "")
@@ -231,11 +245,12 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
         class20_code: str,
         scan_interval: int,
         area_name: str = "",
+        log_id: str = "",
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_bosai_{class20_code}",
+            name=_coordinator_name("bosai", log_id),
             update_interval=timedelta(seconds=scan_interval),
         )
         self._pending_events: list[tuple[str, dict]] = []
@@ -288,7 +303,7 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
             for prod, e in by_product.items():
                 bodies[prod] = await self._fetch_text(e["url"])
         except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"JMA bosai fetch failed: {err}") from err
+            raise UpdateFailed(f"JMA bosai fetch failed: {_err_text(err)}") from None
 
         now = self._now()
         empty = {"active": False, "info_type": "", "report_datetime": "", "headline": ""}
@@ -331,11 +346,12 @@ class JmaForecastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str,
         class10_code: str,
         class20_code: str,
         area_name: str = "",
+        log_id: str = "",
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_forecast_{class20_code}",
+            name=_coordinator_name("forecast", log_id),
             update_interval=timedelta(seconds=FORECAST_SCAN_INTERVAL),
         )
         self._pending_events: list[tuple[str, dict]] = []
@@ -371,14 +387,14 @@ class JmaForecastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str,
                 await self._fetch_json(FORECAST_URL.format(office=self._fetch_office)), self._areas
             )
         except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"JMA forecast fetch failed: {err}") from err
+            raise UpdateFailed(f"JMA forecast fetch failed: {_err_text(err)}") from None
         # 概況は別に取り、失敗しても予報は止めない（前回の概況を使う）
         try:
             ov = parse_overview(
                 await self._fetch_json(OVERVIEW_URL.format(office=self._fetch_office))
             )
         except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("JMA overview fetch failed: %s", err)
+            _LOGGER.debug("JMA overview fetch failed: %s", _err_text(err))
             ov = self._last["overview"] or {"report_datetime": "", "headline": "", "text": ""}
 
         base = {
@@ -430,11 +446,12 @@ class JmaAmedasCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, A
         class20_code: str,
         area_name: str = "",
         station: str = AMEDAS_AUTO,
+        log_id: str = "",
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_amedas_{class20_code}",
+            name=_coordinator_name("amedas", log_id),
             update_interval=timedelta(seconds=AMEDAS_SCAN_INTERVAL),
         )
         self._pending_events: list[tuple[str, dict]] = []
@@ -477,7 +494,7 @@ class JmaAmedasCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, A
             return await self._update()
         except Exception as err:  # noqa: BLE001
             self._failed = True
-            raise UpdateFailed(f"JMA AMeDAS fetch failed: {err}") from err
+            raise UpdateFailed(f"JMA AMeDAS fetch failed: {_err_text(err)}") from None
 
     async def _setup(self) -> None:
         table = await async_get_table(self.hass, AMEDAS_TABLE_URL, self._fetch_json)
@@ -495,17 +512,18 @@ class JmaAmedasCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, A
         """
         for t in (latest, latest - timedelta(hours=3)):
             url = AMEDAS_POINT_URL.format(code=code, block=block_name(t))
+            which = "latest" if t is latest else "previous block"
             try:
                 p = parse_point(await self._fetch_json(url))
             except aiohttp.ClientResponseError as err:
                 if err.status != 404 and strict:
                     raise
-                _LOGGER.debug("AMeDAS point %s: %s", url, err)
+                _LOGGER.debug("AMeDAS point (%s): %s", which, _err_text(err))
                 continue
             except Exception as err:  # noqa: BLE001
                 if strict:
                     raise
-                _LOGGER.debug("AMeDAS point %s: %s", url, err)
+                _LOGGER.debug("AMeDAS point (%s): %s", which, _err_text(err))
                 continue
             if p is not None:
                 return p
@@ -651,11 +669,12 @@ class JmaNowcastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         station: str = AMEDAS_AUTO,
         location: tuple[float, float] | None = None,
         threshold: float = 1.0,
+        log_id: str = "",
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_nowcast_{class20_code}",
+            name=_coordinator_name("nowcast", log_id),
             update_interval=timedelta(seconds=NOWCAST_SCAN_INTERVAL),
         )
         self._pending_events: list[tuple[str, dict]] = []
@@ -697,7 +716,7 @@ class JmaNowcastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
             data = await self._update()
         except Exception as err:  # noqa: BLE001
             self._failed = True
-            raise UpdateFailed(f"JMA nowcast fetch failed: {err}") from err
+            raise UpdateFailed(f"JMA nowcast fetch failed: {_err_text(err)}") from None
         self._failed = False
         self._first = False
         return data
@@ -807,7 +826,7 @@ class JmaNowcastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
                 result[key] = await self._element(element, tt[0], tt[1], 1.0)
                 self._prev_base[key] = tt[0]
             except Exception as err:  # noqa: BLE001
-                _LOGGER.debug("nowcast %s failed: %s", element, err)
+                _LOGGER.debug("nowcast %s failed: %s", element, _err_text(err))
         for key in ("rain", "thunder", "tornado"):
             el = result.get(key)
             if el and not el["missing"] and self._now() - el["basetime"] > timedelta(
@@ -892,11 +911,12 @@ class JmaKikikuruCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str,
         area_name: str,
         nowcast: JmaNowcastCoordinator,
         radius_km: float = 2.0,
+        log_id: str = "",
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_kikikuru_{class20_code}",
+            name=_coordinator_name("kikikuru", log_id),
             update_interval=timedelta(seconds=KIKIKURU_SCAN_INTERVAL),
         )
         self._pending_events: list[tuple[str, dict]] = []
@@ -940,7 +960,7 @@ class JmaKikikuruCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str,
         except Exception as err:  # noqa: BLE001
             # forget the levels so the first success afterwards does not compare across the outage
             self._prev_level = {el: None for el in _KIKIKURU_ELEMENTS}
-            raise UpdateFailed(f"JMA kikikuru fetch failed: {err}") from err
+            raise UpdateFailed(f"JMA kikikuru fetch failed: {_err_text(err)}") from None
         return data
 
     def _url(self, t: tuple[str, str, str], element: str) -> str:
@@ -1022,7 +1042,7 @@ class JmaKikikuruCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str,
                 self._result[el] = await self._element(el, t, lat, lon)
                 failed = False
             except Exception as err:  # noqa: BLE001
-                _LOGGER.debug("kikikuru %s failed: %s", el, err)
+                _LOGGER.debug("kikikuru %s failed: %s", el, _err_text(err))
                 self._result[el] = self._unknown(el)
                 failed = True
             level = self._result[el]["level"]
@@ -1066,11 +1086,12 @@ class JmaTextCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any
         class10_code: str,
         class20_code: str,
         area_name: str = "",
+        log_id: str = "",
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_text_{class20_code}",
+            name=_coordinator_name("text", log_id),
             update_interval=timedelta(seconds=TEXT_SCAN_INTERVAL),
         )
         self._pending_events: list[tuple[str, dict]] = []
@@ -1107,7 +1128,7 @@ class JmaTextCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any
             data = await self._update()
         except Exception as err:  # noqa: BLE001
             self._failed = True
-            raise UpdateFailed(f"JMA text info fetch failed: {err}") from err
+            raise UpdateFailed(f"JMA text info fetch failed: {_err_text(err)}") from None
         self._failed = False
         self._first = False
         return data
@@ -1224,11 +1245,12 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         class20_code: str,
         area_name: str,
         nowcast: JmaNowcastCoordinator,
+        log_id: str = "",
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_typhoon_{class20_code}",
+            name=_coordinator_name("typhoon", log_id),
             update_interval=timedelta(seconds=TYPHOON_SCAN_INTERVAL),
         )
         self._pending_events: list[tuple[str, dict]] = []
@@ -1266,7 +1288,7 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
             data = await self._update()
         except Exception as err:  # noqa: BLE001
             self._failed = True
-            raise UpdateFailed(f"JMA typhoon fetch failed: {err}") from err
+            raise UpdateFailed(f"JMA typhoon fetch failed: {_err_text(err)}") from None
         self._failed = False
         self._first = False
         return data
@@ -1417,11 +1439,12 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         area_name: str,
         nowcast: JmaNowcastCoordinator,
         volcanoes: list[str] | None = None,
+        log_id: str = "",
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_volcano_{class20_code}",
+            name=_coordinator_name("volcano", log_id),
             update_interval=timedelta(seconds=VOLCANO_SCAN_INTERVAL),
         )
         self._pending_events: list[tuple[str, dict]] = []
@@ -1456,7 +1479,7 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
             data = await self._update()
         except Exception as err:  # noqa: BLE001
             self._failed = True
-            raise UpdateFailed(f"JMA volcano fetch failed: {err}") from err
+            raise UpdateFailed(f"JMA volcano fetch failed: {_err_text(err)}") from None
         self._failed = False
         self._first = False
         return data
@@ -1613,11 +1636,12 @@ class JmaKozuiCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, An
         class20_code: str,
         area_name: str,
         rivers: list[str],
+        log_id: str = "",
     ) -> None:
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_kozui_{class20_code}",
+            name=_coordinator_name("kozui", log_id),
             update_interval=timedelta(seconds=KOZUI_SCAN_INTERVAL),
         )
         self._pending_events: list[tuple[str, dict]] = []
@@ -1657,7 +1681,7 @@ class JmaKozuiCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, An
             data = await self._update()
         except Exception as err:  # noqa: BLE001
             self._failed = True
-            raise UpdateFailed(f"JMA kozui fetch failed: {err}") from err
+            raise UpdateFailed(f"JMA kozui fetch failed: {_err_text(err)}") from None
         self._failed = False
         self._first = False
         return data

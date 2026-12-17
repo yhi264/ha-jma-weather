@@ -115,6 +115,8 @@ def ts(t: dt.datetime) -> str:
 
 import re  # noqa: E402
 
+from nowcast_fake import http_error  # noqa: E402
+
 from custom_components.jma_weather.nowcast_parse import tile_pixel  # noqa: E402
 
 UTC = dt.UTC
@@ -141,6 +143,7 @@ class KikikuruFake:
         self.none_tiles: set = set()
         self.fail: set = set()
         self.fail_times = False
+        self.http_status: int | None = None  # 設定すると fail のタイルが HTTP エラーになる
         self.calls: list[str] = []
 
     def _rows(self):
@@ -172,7 +175,7 @@ class KikikuruFake:
         assert m, url
         el, z, x, y = m.group(4), int(m.group(5)), int(m.group(6)), int(m.group(7))
         if el in self.fail:
-            raise OSError("down")
+            raise http_error(url, self.http_status) if self.http_status else OSError("down")
         if (el, x, y) in self.none_tiles:
             return None
         if el in ("land", "inund"):

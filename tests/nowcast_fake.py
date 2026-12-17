@@ -5,6 +5,9 @@ import json
 import pathlib
 import re
 
+import aiohttp
+import yarl
+from multidict import CIMultiDict, CIMultiDictProxy
 from PIL import Image
 
 from custom_components.jma_weather.const import AMEDAS_TABLE_URL, FORECAST_AREA_URL
@@ -17,6 +20,13 @@ OITA = (33.2382, 131.6126)
 OITA_STATION = (33 + 14.1 / 60, 131 + 37.1 / 60)  # 大分 83216
 TABLE = json.loads((FX / "amedastable_min.json").read_text())
 FA = json.loads((FX / "forecast_area_min.json").read_text())
+
+
+def http_error(url, status):
+    """本物の aiohttp.ClientResponseError（str() に URL が入る）を作る。"""
+    u = yarl.URL(url)
+    info = aiohttp.RequestInfo(u, "GET", CIMultiDictProxy(CIMultiDict()), u)
+    return aiohttp.ClientResponseError(info, (), status=status, message="Forbidden")
 
 
 def _ts(t):
@@ -45,6 +55,8 @@ class Fake:
         self.nd: dict[str, tuple] = {}
         self.none_tiles: set[tuple[str, int]] = set()
         self.fail = False
+        self.http_status: int | None = None  # 設定すると fail_elements のタイルが HTTP エラーになる
+        self.fail_elements: set[str] = set()
         self.calls: list[str] = []
 
     async def json(self, url):
@@ -77,6 +89,8 @@ class Fake:
         m = re.search(r"/nowc/(\d{14})/none/(\d{14})/surf/(\w+)/(\d+)/(\d+)/(\d+)\.png$", url)
         assert m, url
         base, valid, el, z = m.group(1), m.group(2), m.group(3), int(m.group(4))
+        if el in self.fail_elements:
+            raise http_error(url, self.http_status) if self.http_status else OSError("down")
         x, y, px, py = tile_pixel(*self.loc, z)
         if (int(m.group(5)), int(m.group(6))) != (x, y):
             return _png()

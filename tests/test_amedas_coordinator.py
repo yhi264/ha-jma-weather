@@ -2,6 +2,7 @@
 import copy
 import datetime as dt
 import json
+import logging
 import pathlib
 import re
 
@@ -13,6 +14,8 @@ from custom_components.jma_weather.const import (
     AMEDAS_TABLE_URL, EVENT_AMEDAS, FORECAST_AREA_URL,
 )
 from custom_components.jma_weather.coordinator import JmaAmedasCoordinator
+
+from nowcast_fake import http_error
 
 FX = pathlib.Path(__file__).parent / "fixtures"
 JST = dt.timezone(dt.timedelta(hours=9))
@@ -281,3 +284,24 @@ async def test_rain_source_change_no_event(hass):
     await hass.async_block_till_done()
     assert c.data["rain_station"]["code"] != "83216"
     assert events == []
+
+
+async def test_point_http_error_log_has_no_station(hass, caplog):
+    """観測所の点の取得が 403 でも、ログ（DEBUG・例外の連鎖を含む）に観測所の URL が出ない。"""
+    fake = Fake(T0, _all00())
+    c = _coord(hass, fake, station="82306")
+
+    async def forbidden(url):
+        if "/point/" in url:
+            raise http_error(url, 403)
+        return await Fake.json(fake, url)
+
+    c._fetch_json = forbidden
+    with caplog.at_level(logging.DEBUG):
+        await c.async_refresh()
+    assert not c.last_update_success
+    assert "/point/" not in caplog.text
+    assert "82306" not in caplog.text
+    assert "HTTP 403" in caplog.text
+    assert "/point/" not in str(c.last_exception)
+    assert c.last_exception.__cause__ is None

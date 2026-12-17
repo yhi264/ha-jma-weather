@@ -245,3 +245,19 @@ async def test_event_river_level_one_has_no_alert_level(hass):
     await hass.async_block_till_done()
     r = events[-1].data
     assert r["level"] == 1 and r["label"] == "段階1" and r["alert_level"] is None
+
+
+async def test_tile_http_error_log_has_no_tile(hass, caplog):
+    """土砂のタイルが 403 でも、ログ（DEBUG・例外の連鎖を含む）にタイルの x/y が出ない。その要素は unknown。"""
+    fake = KikikuruFake()
+    fake.http_status = 403
+    fake.fail = {"land"}
+    x, y, _, _ = tile_pixel(*OITA, 10)
+    c = _coord(hass, fake)
+    with caplog.at_level(logging.DEBUG):
+        await c.async_refresh()
+    assert c.last_update_success
+    assert c.data["land"]["level"] is None
+    assert f"/{x}/{y}." not in caplog.text
+    assert f"/{x}/{y}" not in caplog.text
+    assert "HTTP 403" in caplog.text
