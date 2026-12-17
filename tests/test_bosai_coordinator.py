@@ -228,22 +228,23 @@ async def test_sokuho_body_failure_keeps_tatsumaki(hass):
     bodies = {"VPHW50": _text("tatsumaki_active.xml"),
               "VPFJ50": _text("fuken_normal.xml"), "VPBS50": _sokuho_kiroku()}
     coord = _coord_failing(hass, bodies, {"VPBS50"})
-    # the first run fails on any body without a cached copy (see the test below); test a later run
-    coord._last = {}
     await coord.async_refresh()
     assert coord.last_update_success
     assert coord.data["tatsumaki"]["active"] is True
     assert coord.data["kirokuame"]["active"] is False
 
 
-async def test_first_run_body_failure_raises(hass):
+async def test_first_run_body_failure_succeeds_and_records_startup_missing(hass):
     bodies = {"VPHW50": _text("tatsumaki_active.xml"),
               "VPFJ50": _text("fuken_normal.xml"), "VPBS50": _sokuho_kiroku()}
     coord = _coord_failing(hass, bodies, {"VPBS50"})
     await coord.async_refresh()
-    assert not coord.last_update_success
-    assert coord._last is None
-    assert "VPHW50" in coord._body_cache  # bodies read on the failed run are kept
+    assert coord.last_update_success
+    assert coord.data["kirokuame"]["active"] is False
+    assert coord.data["kirokuame"]["report_datetime"] == ""
+    assert coord.data["tatsumaki"]["active"] is True
+    assert coord._last is not None
+    assert coord._startup_missing == {"VPBS50": coord._now()}
 
 
 async def test_body_failure_uses_cached_text_and_expires(hass):
@@ -288,7 +289,7 @@ async def test_kirokuame_once_across_formats(hass):
 
 
 async def test_first_run_body_failure_no_refire_after_restart(hass):
-    """最初の回で本文が取れない（写しも無い）と失敗にし、次に取れた回は流さない（再起動の前の報）。"""
+    """最初の回で本文が取れない（写しも無い）種類は、次に取れた回の再起動の前の報を流さない。"""
     from pytest_homeassistant.common import async_capture_events
     events = async_capture_events(hass, "jma_weather_info")
     bodies = {"VPHW50": _text("tatsumaki_active.xml"), "VPFJ50": _text("fuken_kiroku.xml")}
@@ -304,15 +305,79 @@ async def test_first_run_body_failure_no_refire_after_restart(hass):
 
     coord._fetch_text = fetch
     await coord.async_refresh()
+    assert coord.last_update_success
+    assert "VPFJ50" in coord._startup_missing
     state["fail"] = False
     await coord.async_refresh()
     assert coord.last_update_success
     assert coord.data["kirokuame"]["active"] is True
+    assert "VPFJ50" not in coord._startup_missing
     await hass.async_block_till_done()
     assert [e for e in events if e.data["kind"] == "kirokuame"] == []
     # a genuinely new report afterwards still fires
     bodies["VPBS50"] = _sokuho_kiroku("2026-06-07T12:40:00+09:00")
     ref["feed"] = _feed_with_sokuho()
+    coord._now = lambda: dt.datetime(2026, 6, 7, 12, 45, tzinfo=dt.timezone(dt.timedelta(hours=9)))
     await coord.async_refresh()
     await hass.async_block_till_done()
+    assert len([e for e in events if e.data["kind"] == "kirokuame"]) == 1
+
+
+async def _tatsumaki_missing_at_startup(hass, first_now_hm):
+    from pytest_homeassistant.common import async_capture_events
+    events = async_capture_events(hass, "jma_weather_info")
+    bodies = {"VPHW50": _text("tatsumaki_active.xml"), "VPFJ50": _text("fuken_normal.xml")}
+    coord = _coord_with(hass, {"feed": _text("extra_min.xml")}, bodies)
+    jst = dt.timezone(dt.timedelta(hours=9))
+    inner = coord._fetch_text
+    state = {"fail": True}
+
+    async def fetch(url):
+        if state["fail"] and "_VPHW50_" in url:
+            raise RuntimeError("boom")
+        return await inner(url)
+
+    coord._fetch_text = fetch
+    coord._now = lambda: dt.datetime(2026, 6, 7, *first_now_hm, tzinfo=jst)
+    await coord.async_refresh()
+    assert coord._startup_missing == {"VPHW50": coord._now()}
+    state["fail"] = False
+    coord._now = lambda: dt.datetime(2026, 6, 7, 12, 40, tzinfo=jst)
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert "VPHW50" not in coord._startup_missing
+    return [e for e in events if e.data["kind"] == "tatsumaki"]
+
+
+async def test_tatsumaki_missing_at_startup_old_report_suppressed(hass):
+    # report 12:25 <= first run's now 12:40
+    assert await _tatsumaki_missing_at_startup(hass, (12, 40)) == []
+
+
+async def test_tatsumaki_missing_at_startup_report_after_first_run_fires(hass):
+    # report 12:25 is later than the first run's now 12:10
+    assert len(await _tatsumaki_missing_at_startup(hass, (12, 10))) == 1
+
+
+async def test_startup_missing_does_not_affect_other_products(hass):
+    from pytest_homeassistant.common import async_capture_events
+    events = async_capture_events(hass, "jma_weather_info")
+    bodies = {"VPHW50": _text("tatsumaki_active.xml"), "VPFJ50": _text("fuken_normal.xml"),
+              "VPBS50": _sokuho_kiroku()}
+    ref = {"feed": _text("extra_min.xml")}
+    coord = _coord_with(hass, ref, bodies)
+    inner = coord._fetch_text
+
+    async def fetch(url):
+        if "_VPHW50_" in url and not coord._startup_missing.get("done"):
+            raise RuntimeError("boom")
+        return await inner(url)
+
+    coord._fetch_text = fetch
+    await coord.async_refresh()
+    assert set(coord._startup_missing) == {"VPHW50"}
+    ref["feed"] = _feed_with_sokuho()  # VPBS50 report arrives (new, not missing at startup)
+    await coord.async_refresh()  # VPHW50 still failing
+    await hass.async_block_till_done()
+    assert "VPHW50" in coord._startup_missing
     assert len([e for e in events if e.data["kind"] == "kirokuame"]) == 1

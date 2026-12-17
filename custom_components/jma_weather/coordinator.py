@@ -257,6 +257,14 @@ class JmaWarningCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         return data
 
 
+def _parse_report_dt(s: str) -> dt.datetime | None:
+    try:
+        d = dt.datetime.fromisoformat(s)
+    except (TypeError, ValueError):
+        return None
+    return d if d.tzinfo else None
+
+
 class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """防災情報XMLフィードから1地点ぶんの防災気象情報を取得する。"""
 
@@ -290,6 +298,8 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
         self._body_cache: dict[str, tuple[str, str]] = {}
         self._body_failures = FailureLog(_LOGGER, warn_after=3, give_up_after=None)
         self._kiroku_dedup_sec = KIROKU_DEDUP_SEC
+        # 最初の回に本文が取れず写しも無かった種類 → その回の時刻。その時刻以前の報は流さない
+        self._startup_missing: dict[str, dt.datetime] = {}
 
     def _now(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
@@ -331,10 +341,13 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
             raise UpdateFailed(f"JMA bosai fetch failed: {_err_text(err)}") from None
 
         # 本文は 1 つずつ取る。失敗した種類は前に取れた本文を使う（無ければその種類を外す）。
-        # ただし最初の回（_last が None）で外す種類があれば、回ごと失敗にする。外したまま
-        # 「報なし」を記録すると、次に本文が取れた回に再起動の前の報を新しい報として流すため。
+        # 最初の回（_last が None）に外した種類は _startup_missing に回の時刻を記録する。外したまま
+        # 「報なし」を記録すると、次に本文が取れた回に再起動の前の報が新しい報として流れるため、
+        # その時刻以前の報だけをイベントにしない（回は失敗にしない）。
+        first_run = self._last is None
+        now = self._now()
         bodies: dict[str, str] = {}
-        missing: BaseException | None = None
+        fetched: set[str] = set()
         for prod, e in by_product.items():
             cached = self._body_cache.get(prod)
             try:
@@ -344,18 +357,15 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
                 _LOGGER.debug("JMA bosai body fetch failed: %s", _err_text(err))
                 if cached is not None:
                     bodies[prod] = cached[1]
-                elif missing is None:
-                    missing = err
+                elif first_run:
+                    self._startup_missing[prod] = now
                 continue
+            fetched.add(prod)
             self._body_failures.ok(prod)
             self._body_cache[prod] = (e["url"], text)
             bodies[prod] = text
         self._body_cache = {p: v for p, v in self._body_cache.items() if p in by_product}
         self._body_failures.prune(set(by_product))
-        if self._last is None and missing is not None:
-            raise UpdateFailed(f"JMA bosai body fetch failed: {_err_text(missing)}") from None
-
-        now = self._now()
         empty = {"active": False, "info_type": "", "report_datetime": "", "headline": ""}
 
         if PRODUCT_TATSUMAKI in bodies:
@@ -377,11 +387,22 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
 
         data = {"tatsumaki": tatsumaki, "kirokuame": kirokuame}
         for ev in diff_info(self._last, data, self._kiroku_dedup_sec):
+            origin = PRODUCT_TATSUMAKI if ev["kind"] == "tatsumaki" else ev.get("source", "")
+            since = self._startup_missing.get(origin)
+            if since is not None:
+                rdt = _parse_report_dt(ev.get("report_datetime", ""))
+                if rdt is None or rdt <= since:
+                    _LOGGER.debug("JMA bosai event suppressed (body missing at startup): %s", ev["kind"])
+                    continue
             self._queue_event(
                 EVENT_INFO,
                 {**ev, "class20_code": self._class20_code, "area_name": self._area_name},
             )
         self._last = merge_info_last(self._last, data, self._kiroku_dedup_sec)
+        # 本文が取れた種類、フィードから消えた種類は、もう抑えない
+        for prod in list(self._startup_missing):
+            if prod in fetched or prod not in by_product:
+                del self._startup_missing[prod]
         return data
 
 
