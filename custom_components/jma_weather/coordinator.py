@@ -326,8 +326,11 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
         except Exception as err:  # noqa: BLE001
             raise UpdateFailed(f"JMA bosai fetch failed: {_err_text(err)}") from None
 
-        # 本文は 1 つずつ取る。失敗した種類は前に取れた本文を使う（無ければその種類を外す）
+        # 本文は 1 つずつ取る。失敗した種類は前に取れた本文を使う（無ければその種類を外す）。
+        # ただし最初の回（_last が None）で外す種類があれば、回ごと失敗にする。外したまま
+        # 「報なし」を記録すると、次に本文が取れた回に再起動の前の報を新しい報として流すため。
         bodies: dict[str, str] = {}
+        missing: BaseException | None = None
         for prod, e in by_product.items():
             cached = self._body_cache.get(prod)
             try:
@@ -337,12 +340,16 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
                 _LOGGER.debug("JMA bosai body fetch failed: %s", _err_text(err))
                 if cached is not None:
                     bodies[prod] = cached[1]
+                elif missing is None:
+                    missing = err
                 continue
             self._body_failures.ok(prod)
             self._body_cache[prod] = (e["url"], text)
             bodies[prod] = text
         self._body_cache = {p: v for p, v in self._body_cache.items() if p in by_product}
         self._body_failures.prune(set(by_product))
+        if self._last is None and missing is not None:
+            raise UpdateFailed(f"JMA bosai body fetch failed: {_err_text(missing)}") from None
 
         now = self._now()
         empty = {"active": False, "info_type": "", "report_datetime": "", "headline": ""}

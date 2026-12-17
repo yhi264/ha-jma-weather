@@ -228,10 +228,22 @@ async def test_sokuho_body_failure_keeps_tatsumaki(hass):
     bodies = {"VPHW50": _text("tatsumaki_active.xml"),
               "VPFJ50": _text("fuken_normal.xml"), "VPBS50": _sokuho_kiroku()}
     coord = _coord_failing(hass, bodies, {"VPBS50"})
+    # the first run fails on any body without a cached copy (see the test below); test a later run
+    coord._last = {}
     await coord.async_refresh()
     assert coord.last_update_success
     assert coord.data["tatsumaki"]["active"] is True
     assert coord.data["kirokuame"]["active"] is False
+
+
+async def test_first_run_body_failure_raises(hass):
+    bodies = {"VPHW50": _text("tatsumaki_active.xml"),
+              "VPFJ50": _text("fuken_normal.xml"), "VPBS50": _sokuho_kiroku()}
+    coord = _coord_failing(hass, bodies, {"VPBS50"})
+    await coord.async_refresh()
+    assert not coord.last_update_success
+    assert coord._last is None
+    assert "VPHW50" in coord._body_cache  # bodies read on the failed run are kept
 
 
 async def test_body_failure_uses_cached_text_and_expires(hass):
@@ -269,6 +281,37 @@ async def test_kirokuame_once_across_formats(hass):
     bodies["VPFJ50"] = _text("fuken_kiroku.xml")
     await coord.async_refresh()
     bodies["VPBS50"] = _sokuho_kiroku("2026-06-07T12:25:00+09:00")
+    ref["feed"] = _feed_with_sokuho()
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert len([e for e in events if e.data["kind"] == "kirokuame"]) == 1
+
+
+async def test_first_run_body_failure_no_refire_after_restart(hass):
+    """最初の回で本文が取れない（写しも無い）と失敗にし、次に取れた回は流さない（再起動の前の報）。"""
+    from pytest_homeassistant.common import async_capture_events
+    events = async_capture_events(hass, "jma_weather_info")
+    bodies = {"VPHW50": _text("tatsumaki_active.xml"), "VPFJ50": _text("fuken_kiroku.xml")}
+    ref = {"feed": _text("extra_min.xml")}
+    coord = _coord_with(hass, ref, bodies)
+    inner = coord._fetch_text
+    state = {"fail": True}
+
+    async def fetch(url):
+        if state["fail"] and "_VPFJ50_" in url:
+            raise RuntimeError("boom")
+        return await inner(url)
+
+    coord._fetch_text = fetch
+    await coord.async_refresh()
+    state["fail"] = False
+    await coord.async_refresh()
+    assert coord.last_update_success
+    assert coord.data["kirokuame"]["active"] is True
+    await hass.async_block_till_done()
+    assert [e for e in events if e.data["kind"] == "kirokuame"] == []
+    # a genuinely new report afterwards still fires
+    bodies["VPBS50"] = _sokuho_kiroku("2026-06-07T12:40:00+09:00")
     ref["feed"] = _feed_with_sokuho()
     await coord.async_refresh()
     await hass.async_block_till_done()
