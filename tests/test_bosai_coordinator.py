@@ -197,6 +197,7 @@ async def test_tatsumaki_other_region_no_hold_silent(hass):
     with patch.object(coord, "_fetch_text", side_effect=fake_get_text), \
          patch.object(coord, "_now", return_value=fixed_now):
         d = await coord._async_update_data()
+    coord.async_set_updated_data(d)
     await hass.async_block_till_done()
     assert d["tatsumaki"]["active"] is False
     assert d["tatsumaki"]["report_datetime"] == ""

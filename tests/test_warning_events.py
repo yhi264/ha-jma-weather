@@ -2,6 +2,7 @@ from unittest.mock import patch
 
 import pytest
 from homeassistant.helpers.update_coordinator import UpdateFailed
+from homeassistant.core import callback
 from pytest_homeassistant.common import async_capture_events
 
 from custom_components.jma_weather.coordinator import JmaWarningCoordinator
@@ -118,6 +119,7 @@ async def test_event_after_listeners(hass):
 
     unsub = coord.async_add_listener(on_update)
 
+    @callback
     def on_event(event):
         seen.append(("event", coord.data["4020300"]["warnings"][0]["code"]))
 
@@ -154,7 +156,9 @@ async def test_unregister_during_fetch(hass):
         side_effect=lambda x, areas: {c: area("14") for c in areas},
     ):
         data = await coord._async_update_data()
+    coord.async_set_updated_data(data)
     await hass.async_block_till_done()
+    assert coord._pending_events == []
     assert "4020300" not in coord._last and "4020300" not in data and events == []
 
 
