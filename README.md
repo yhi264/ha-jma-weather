@@ -10,7 +10,7 @@ A [Home Assistant](https://www.home-assistant.io/) custom integration that expos
 
 It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and creates, per location, an aggregate sensor (number of active warnings) plus one `binary_sensor` per phenomenon (thunderstorm, heavy rain, flood, …).
 
-> **Status: 0.10.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + text weather information + typhoon & volcano + designated-river flood forecasts + events).** See the roadmap below.
+> **Status: 0.11.4 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + text weather information + typhoon & volcano + designated-river flood forecasts + events).** See the roadmap below.
 
 ## Features
 
