@@ -8,7 +8,7 @@ import pytest_socket
 
 from custom_components.jma_weather.bosai_feed import parse_feed
 from custom_components.jma_weather.const import (
-    PRODUCT_TYPHOON_PROB, TYPHOON_FEED_URLS, TYPHOON_PRODUCTS, VOLCANO_FEED_URL, VOLCANO_LIST_URL,
+    PRODUCT_TYPHOON_PROB, TYPHOON_FEED_URLS, TYPHOON_PRODUCT_RE, VOLCANO_FEED_URL, VOLCANO_LIST_URL,
     VOLCANO_PRODUCTS, VOLCANO_WARNING_URL,
 )
 from custom_components.jma_weather.typhoon_parse import parse_vpta, parse_vptw
@@ -56,7 +56,7 @@ def test_volcano_lists_and_feed_parse():
 def test_typhoon_feeds_parse():
     for url in TYPHOON_FEED_URLS:
         entries = parse_feed(_get(url))
-        for e in [x for x in entries if x["product"] in TYPHOON_PRODUCTS][:2]:
+        for e in [x for x in entries if TYPHOON_PRODUCT_RE.match(x["product"])][:2]:
             assert parse_vptw(_get(e["url"]))["event_id"]
         for e in [x for x in entries if x["product"] == PRODUCT_TYPHOON_PROB][:1]:
             assert parse_vpta(_get(e["url"]))["event_id"]
