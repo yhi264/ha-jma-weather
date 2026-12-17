@@ -111,7 +111,13 @@ class JmaKozuiPhenomenonBinarySensor(JmaPhenomenonBinarySensor):
 
     @property
     def extra_state_attributes(self) -> dict:
-        return {**super().extra_state_attributes, "rivers": self._rivers()}
+        attrs = {**super().extra_state_attributes, "rivers": self._rivers()}
+        rivers = self._rivers()
+        # rivers are sorted by level; a river above the warning (or alone) sets level/status, a tie keeps the warning
+        if rivers and rivers[0]["level"] > (attrs["level"] or 0):
+            attrs["level"] = rivers[0]["level"]
+            attrs["status"] = rivers[0]["kind"]
+        return attrs
 
 
 class JmaBosaiBinarySensor(CoordinatorEntity, BinarySensorEntity):

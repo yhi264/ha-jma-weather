@@ -16,7 +16,7 @@ def read(name: str) -> str:
 
 
 def rewrite(text: str, **kw) -> str:
-    """電文の一部を書き換える。rdt=ISO 文字列, serial=int, info_type=str, kind=(code, name)。"""
+    """電文の一部を書き換える。rdt=ISO 文字列, serial=int, info_type=str, kind=(code, name), drop_offices=True（府県予報区等の欄を削る）。"""
     import re
 
     if "rdt" in kw:
@@ -25,6 +25,8 @@ def rewrite(text: str, **kw) -> str:
         text = re.sub(r"<Serial>[^<]*</Serial>", f"<Serial>{kw['serial']}</Serial>", text)
     if "info_type" in kw:
         text = re.sub(r"<InfoType>[^<]*</InfoType>", f"<InfoType>{kw['info_type']}</InfoType>", text)
+    if kw.get("drop_offices"):  # synthetic: a bulletin without the prefecture-area information block
+        text = re.sub(r'<Information type="指定河川洪水予報（府県予報区等）">.*?</Information>', "", text, flags=re.S)
     if "kind" in kw:
         code, name = kw["kind"]
         text = re.sub(r"(<Kind>\s*<Name>)[^<]*(</Name>\s*<Code>)[^<]*(</Code>)", rf"\g<1>{name}\g<2>{code}\g<3>", text)

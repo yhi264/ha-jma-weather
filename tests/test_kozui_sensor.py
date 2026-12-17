@@ -30,7 +30,8 @@ async def test_kozui_binary_on_from_river(hass, setup_kozui_entry):
     b = hass.states.get(KZ)
     assert b.state == "on"
     assert len(b.attributes["rivers"]) == 1
-    assert "level" in b.attributes and "status" in b.attributes
+    assert b.attributes["level"] == 2
+    assert b.attributes["status"] == "レベル２氾濫注意報"  # K-2: the river's kind
 
 
 async def test_kozui_binary_off_when_released(hass, setup_kozui_entry):
@@ -41,6 +42,8 @@ async def test_kozui_binary_off_when_released(hass, setup_kozui_entry):
     kfake.add("vxko_release_chikugo.xml")
     await _refresh(hass, entry)
     assert hass.states.get(KZ).state == "off"
+    assert hass.states.get(KZ).attributes["level"] is None
+    assert hass.states.get(KZ).attributes["status"] == "なし"
     assert hass.states.get(LV).state == "0"
 
 

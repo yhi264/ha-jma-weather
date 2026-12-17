@@ -95,7 +95,7 @@ from .const import (
 )
 import re
 
-from .kozui_parse import load_rivers, parse_vxko
+from .kozui_parse import load_rivers, newer, parse_vxko
 from .typhoon_parse import (
     distance_km as tc_distance_km,
     in_storm as tc_in_storm,
@@ -1862,6 +1862,11 @@ class JmaKozuiCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, An
             return r["river_code"] in self._rivers
         return self._office_code in r["offices"]
 
+    def _orphan_cancel(self, r: dict, known: set[str]) -> bool:
+        """府県の欄の無い取消でも、すでに追っている川のものなら対象にする（府県で受ける場合だけ）。"""
+        return (not self._rivers and r["info_type"] == "取消" and not r["offices"]
+                and r["river_code"] in known)
+
     async def _update(self) -> dict[str, Any]:
         if self._names is None:
             self._names = await self.hass.async_add_executor_job(load_rivers)
@@ -1901,10 +1906,11 @@ class JmaKozuiCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, An
         results = await asyncio.gather(*(one(e["url"]) for e, _t in items))
         for e, t in items:
             self._cached[e["url"]] = t
-        targets = [
-            (r, e["url"], t) for (e, t), r in zip(items, results)
-            if r is not None and self._target(r)  # failures are retried next time
-        ]
+        parsed = [(r, e["url"], t) for (e, t), r in zip(items, results) if r is not None]  # failures are retried
+        targets = [x for x in parsed if self._target(x[0])]
+        # a cancellation without a prefecture block matches a river already tracked (or targeted in this batch)
+        known = set(self._state) | {x[0]["river_code"] for x in targets}
+        targets += [x for x in parsed if not self._target(x[0]) and self._orphan_cancel(x[0], known)]
 
         # river state lives across runs (the short feed holds only ~10 h) and ages out after the window
         self._state = {c: s for c, s in self._state.items() if s["t"] >= oldest}
@@ -1914,12 +1920,15 @@ class JmaKozuiCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, An
             previous = cur["level"] if cur else 0
             level = 0 if r["info_type"] == "取消" else r["level"]
             # on a tie the later feed entry (a correction) wins: it is sorted after the original
-            if cur is None or (r["report_datetime"], r["serial"]) >= (cur["r"]["report_datetime"], cur["r"]["serial"]):
+            stale = cur is not None and newer(cur["r"], r)
+            if not stale:
                 self._state[code] = {"r": r, "t": t, "level": level}
             if url in self._seen:
                 continue
             self._seen[url] = t
-            if emit:
+            if stale:  # an older bulletin fetched late must not fire after a newer one
+                _LOGGER.debug("kozui: stale report %s skipped", url.rsplit("/", 1)[-1])
+            elif emit:
                 self._fire(r, level, previous)
         self._seen = {u: t for u, t in self._seen.items() if t >= oldest}
         old = [u for u, t in self._cached.items() if t < oldest]

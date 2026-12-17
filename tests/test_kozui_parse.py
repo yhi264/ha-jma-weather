@@ -97,3 +97,4 @@ def test_newer():
     c = {"report_datetime": t, "serial": 6}
     assert newer(c, b)
     assert not newer(b, dict(b))
+    assert not newer(dict(b), b)

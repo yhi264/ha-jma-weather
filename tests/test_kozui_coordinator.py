@@ -328,3 +328,62 @@ async def test_empty_short_feed_no_long(hass):
     c._clock["now"] = NOW + dt.timedelta(hours=KOZUI_SHORT_SPAN_H + 1)
     await _run(hass, c)
     assert fake.calls.count(LONG) == 2
+
+
+async def test_cancel_without_offices(hass):
+    """H1: an office-less cancellation still clears a river this location tracks."""
+    events = async_capture_events(hass, EVENT_KOZUI)
+    fake = KozuiFake()
+    fake.add(text=_lv3_chikugo(rdt="2026-12-06T20:20:20+09:00", serial=3), when=NOW - dt.timedelta(hours=2))
+    c = _coord(hass, fake)
+    await _run(hass, c)
+    assert c.data["level"] == 3
+    fake.add(text=rewrite(_lv3_chikugo(rdt="2026-12-06T21:00:00+09:00", serial=4),
+                          info_type="取消", drop_offices=True))
+    await _run(hass, c)
+    assert c.data["rivers"] == []
+    assert len(events) == 1
+    d = events[0].data
+    assert (d["level"], d["previous"], d["direction"], d["info_type"]) == (0, 3, "down", "取消")
+
+
+async def test_cancel_without_offices_same_batch(hass):
+    """H1: the cancellation arriving in the same batch as its original still matches."""
+    fake = KozuiFake()
+    fake.add(text=_lv3_chikugo(rdt="2026-12-06T20:20:20+09:00", serial=3), when=NOW - dt.timedelta(hours=2))
+    fake.add(text=rewrite(_lv3_chikugo(rdt="2026-12-06T21:00:00+09:00", serial=4),
+                          info_type="取消", drop_offices=True), when=NOW - dt.timedelta(hours=1))
+    c = _coord(hass, fake)
+    await _run(hass, c)
+    assert c.data["rivers"] == []
+
+
+async def test_cancel_without_offices_other_river_ignored(hass):
+    """H1: a cancellation of a river this office does not watch stays ignored."""
+    events = async_capture_events(hass, EVENT_KOZUI)
+    fake = KozuiFake()
+    c = _coord(hass, fake)
+    await _run(hass, c)
+    fake.add(text=rewrite(read("vxko_lv3_rokkaku.xml"), info_type="取消", drop_offices=True), office="410000")
+    await _run(hass, c)
+    assert events == []
+    assert c.data["rivers"] == []
+
+
+async def test_late_old_report_not_fired(hass):
+    """H2: an old bulletin fetched late does not fire after a newer level's event."""
+    events = async_capture_events(hass, EVENT_KOZUI)
+    fake = KozuiFake()
+    c = _coord(hass, fake)
+    await _run(hass, c)
+    old = fake.add(text=_lv3_chikugo(rdt="2026-12-06T20:20:20+09:00", serial=3))
+    fake.add(text=rewrite(read("vxko_lv2_chikugo.xml"), rdt="2026-12-06T21:00:00+09:00", serial=4,
+                          kind=("40", "レベル４氾濫危険警報")))
+    fake.fail_bodies.add(old)
+    await _run(hass, c)
+    assert len(events) == 1
+    assert events[0].data["level"] == 4
+    fake.fail_bodies.clear()
+    await _run(hass, c)
+    assert len(events) == 1
+    assert c.data["level"] == 4
