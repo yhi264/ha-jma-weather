@@ -57,6 +57,7 @@ class Fake:
         self.fail = False
         self.http_status: int | None = None  # 設定すると fail_elements のタイルが HTTP エラーになる
         self.fail_elements: set[str] = set()
+        self.n1_lead = 0  # minutes by which N1 has a newer row than N2
         self.calls: list[str] = []
 
     async def json(self, url):
@@ -68,9 +69,13 @@ class Fake:
         if url == FORECAST_AREA_URL:
             return FA
         if url.endswith("targetTimes_N1.json"):
-            return [{"basetime": _ts(self.base - dt.timedelta(minutes=5 * k)),
+            rows = [{"basetime": _ts(self.base - dt.timedelta(minutes=5 * k)),
                      "validtime": _ts(self.base - dt.timedelta(minutes=5 * k)),
                      "elements": ["hrpns", "hrpns_nd"]} for k in range(3)]
+            if self.n1_lead:
+                newer = _ts(self.base + dt.timedelta(minutes=self.n1_lead))
+                rows.insert(0, {"basetime": newer, "validtime": newer, "elements": ["hrpns", "hrpns_nd"]})
+            return rows
         if url.endswith("targetTimes_N2.json"):
             return [{"basetime": _ts(self.base), "validtime": _ts(self.base + dt.timedelta(minutes=5 * k)),
                      "elements": ["hrpns", "hrpns_nd"]} for k in range(12, 0, -1)]

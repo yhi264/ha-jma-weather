@@ -20,6 +20,7 @@ def _coord(hass, fake, location=None, threshold=1.0):
                               location=location, threshold=threshold)
     c._fetch_json = fake.json
     c._fetch_tile = fake.tile
+    c._times_ttl = 0  # tests do not advance time.monotonic
     c._now = lambda: fake.base.astimezone(JST) + dt.timedelta(minutes=2)
     return c
 
@@ -257,3 +258,70 @@ async def test_thunder_tile_http_error_log_has_no_tile(hass, caplog):
         await c.async_refresh()
     assert c.last_update_success
     _no_tile_in_log(caplog, c, fake)
+
+
+async def test_no_event_when_first_fetch_stale(hass):
+    events = async_capture_events(hass, EVENT_NOWCAST)
+    fake = Fake(OITA)
+    fake.rain = {20: (160, 210, 255)}
+    c = _coord(hass, fake, location=OITA)
+    c._now = lambda: fake.base.astimezone(JST) + dt.timedelta(hours=3)  # first round: stale
+    await c.async_refresh()
+    assert c.data["rain"]["missing"] is True
+    c._now = lambda: fake.base.astimezone(JST) + dt.timedelta(minutes=2)
+    fake.step()
+    await c.async_refresh()  # first good round: state only
+    assert [e for e in events if e.data["kind"] == "rain_approaching"] == []
+    fake.rain = {}
+    for _ in range(4):
+        fake.step()
+        await c.async_refresh()
+    fake.rain = {20: (160, 210, 255)}
+    fake.step()
+    await c.async_refresh()
+    assert len([e for e in events if e.data["kind"] == "rain_approaching"]) == 1
+
+
+async def test_no_thunder_event_right_after_thunder_failure(hass):
+    events = async_capture_events(hass, EVENT_NOWCAST)
+    fake = Fake(OITA)
+    c = _coord(hass, fake, location=OITA)
+    await c.async_refresh()
+    for _ in range(2):  # next N3 base (10 minutes)
+        fake.step()
+    await c.async_refresh()
+    fake.fail_elements = {"thns"}
+    for _ in range(2):
+        fake.step()
+    await c.async_refresh()
+    assert c.last_update_success is True
+    fake.fail_elements = set()
+    fake.thunder = {20: (255, 170, 0)}
+    fake.rain = {20: (160, 210, 255)}
+    for _ in range(2):
+        fake.step()
+    await c.async_refresh()  # thunder recovers: state only; rain flows
+    assert [e for e in events if e.data["kind"] == "thunder_approaching"] == []
+    assert len([e for e in events if e.data["kind"] == "rain_approaching"]) == 1
+
+
+async def test_times_shared_between_locations(hass):
+    fake = Fake(OITA)
+    a = _coord(hass, fake, location=OITA)
+    b = _coord(hass, fake, location=OITA)
+    a._times_ttl = b._times_ttl = 60
+    await a.async_refresh()
+    await b.async_refresh()
+    assert a.last_update_success and b.last_update_success
+    assert len([u for u in fake.calls if u.endswith("targetTimes_N1.json")]) == 1
+
+
+async def test_n1_newer_than_n2_uses_n2_base(hass):
+    fake = Fake(OITA)
+    fake.n1_lead = 5
+    fake.rain = {20: (160, 210, 255)}
+    c = _coord(hass, fake, location=OITA)
+    await c.async_refresh()
+    assert c.last_update_success
+    assert c.data["rain"]["basetime"] == fake.base.astimezone(JST)
+    assert any(f"/{fake.base.strftime('%Y%m%d%H%M%S')}/" in u for u in fake.tile_calls())

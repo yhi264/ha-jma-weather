@@ -20,6 +20,7 @@ from .bosai_feed import parse_feed, relevant_entries
 from .bosai_parse import parse_kirokuame, parse_tatsumaki
 from .const import (
     EVENT_KOZUI,
+    NOWCAST_TIMES_TTL,
     KOZUI_FEED_LONG_URL,
     KOZUI_FEED_URL,
     KOZUI_MAX_AGE_H,
@@ -692,8 +693,9 @@ class JmaNowcastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         self._prev_base: dict[str, str | None] = {"rain": None, "thunder": None, "tornado": None}
         self._gates = {k: EventGate(NOWCAST_GATE_MINUTES) for k in (
             "rain_approaching", "heavy_rain_approaching", "thunder_approaching", "tornado_approaching")}
-        self._first = True
-        self._failed = False
+        # an element may fire events only after it was evaluated on good data last round
+        self._ready: dict[str, bool] = {"rain": False, "thunder": False, "tornado": False}
+        self._times_ttl = NOWCAST_TIMES_TTL
         self._warned_colors: set[tuple] = set()
 
     def _now(self) -> dt.datetime:
@@ -716,11 +718,13 @@ class JmaNowcastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         try:
             data = await self._update()
         except Exception as err:  # noqa: BLE001
-            self._failed = True
+            self._ready = dict.fromkeys(self._ready, False)
             raise UpdateFailed(f"JMA nowcast fetch failed: {_err_text(err)}") from None
-        self._failed = False
-        self._first = False
         return data
+
+    async def _fetch_times(self, _url: str) -> tuple[Any, Any, Any]:
+        """N1・N2・N3 の時刻の一覧を 1 組で取る（地点の間で共有し、組がずれないようにする）。"""
+        return tuple([await self._fetch_json(NOWCAST_TIMES_URL.format(n)) for n in ("N1", "N2", "N3")])
 
     async def async_location(self) -> tuple[tuple[float, float], str]:
         """ナウキャストの座標と location_source（まだなら決める）。キキクルが使う。"""
@@ -807,9 +811,8 @@ class JmaNowcastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
     async def _update(self) -> dict[str, Any]:
         if self._source is None:
             await self._resolve_location()
-        n1 = await self._fetch_json(NOWCAST_TIMES_URL.format("N1"))
-        n2 = await self._fetch_json(NOWCAST_TIMES_URL.format("N2"))
-        n3 = await self._fetch_json(NOWCAST_TIMES_URL.format("N3"))
+        n1, n2, n3 = await async_get_fresh(
+            self.hass, NOWCAST_TIMES_URL.format("all"), self._fetch_times, self._times_ttl)
         rt = rain_times(n1, n2)
         if rt is None:
             raise UpdateFailed("nowcast rain times are not aligned")
@@ -818,8 +821,10 @@ class JmaNowcastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
             result["rain"] = await self._element("hrpns", rt[0], rt[1], self._threshold)
             self._prev_base["rain"] = rt[0]
         tt = n3_times(n3)
+        failed = {"rain": False, "thunder": False, "tornado": False}
         for key, element in (("thunder", "thns"), ("tornado", "trns")):
             if tt is None:
+                failed[key] = True
                 continue
             if tt[0] == self._prev_base[key] and self._prev[key] is not None:
                 continue
@@ -827,14 +832,18 @@ class JmaNowcastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
                 result[key] = await self._element(element, tt[0], tt[1], 1.0)
                 self._prev_base[key] = tt[0]
             except Exception as err:  # noqa: BLE001
+                failed[key] = True
                 _LOGGER.debug("nowcast %s failed: %s", element, _err_text(err))
         for key in ("rain", "thunder", "tornado"):
             el = result.get(key)
             if el and not el["missing"] and self._now() - el["basetime"] > timedelta(
                     minutes=NOWCAST_MAX_AGE_MINUTES):
                 result[key] = self._missing(el["basetime"])
-        emit = not self._first and not self._failed
+        emit = dict(self._ready)
         self._events(result, emit)
+        for key in self._ready:
+            el = result.get(key)
+            self._ready[key] = el is not None and not el["missing"] and not failed[key]
         self._prev = {k: result.get(k) for k in ("rain", "thunder", "tornado")}
         return {"location_source": self._source, **self._prev}
 
@@ -847,16 +856,16 @@ class JmaNowcastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
             **extra,
         })
 
-    def _events(self, data: dict, emit: bool) -> None:
+    def _events(self, data: dict, emit: dict[str, bool]) -> None:
         rain = data.get("rain")
         if rain and not rain["missing"]:
             now = rain["basetime"]
             approaching = rain["start_in"] is not None and rain["start_in"] > 0
-            if self._gates["rain_approaching"].step(approaching, now, emit):
+            if self._gates["rain_approaching"].step(approaching, now, emit["rain"]):
                 self._fire("rain_approaching", now, {
                     "minutes": rain["start_in"], "max_mm_h": rain["max"][0], "max_range": rain["max"][1]})
             heavy = summarize(now, rain["series"], HEAVY_RAIN_MM_H)
-            if self._gates["heavy_rain_approaching"].step(heavy["any"], now, emit):
+            if self._gates["heavy_rain_approaching"].step(heavy["any"], now, emit["rain"]):
                 self._fire("heavy_rain_approaching", now, {
                     "minutes": heavy["start_in"], "max_mm_h": rain["max"][0], "max_range": rain["max"][1]})
         for key, kind, level in (("thunder", "thunder_approaching", 2), ("tornado", "tornado_approaching", 1)):
@@ -865,7 +874,7 @@ class JmaNowcastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
                 continue
             now = el["basetime"]
             s = summarize(now, el["series"], level)
-            if self._gates[kind].step(s["any"], now, emit):
+            if self._gates[kind].step(s["any"], now, emit[key]):
                 self._fire(kind, now, {"level": el["max"], "minutes": s["start_in"]})
 
 

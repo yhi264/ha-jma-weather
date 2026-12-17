@@ -242,6 +242,7 @@ def setup_nowcast_entry(hass):
             patch(m + "JmaBosaiFeedCoordinator._async_update_data", side_effect=UpdateFailed("x")),
             patch(m + "JmaNowcastCoordinator._fetch_json", nc_json),
             patch(m + "JmaNowcastCoordinator._fetch_tile", nc_tile),
+            patch(m + "NOWCAST_TIMES_TTL", 0),  # tests do not advance time.monotonic
             patch(m + "JmaNowcastCoordinator._now",
                   lambda self: fake.base.astimezone(jst) + dt.timedelta(minutes=2)),
         ]

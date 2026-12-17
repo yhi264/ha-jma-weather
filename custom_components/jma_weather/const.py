@@ -166,6 +166,7 @@ NOWCAST_TIMES_URL = "https://www.jma.go.jp/bosai/jmatile/data/nowc/targetTimes_{
 NOWCAST_TILE_URL = (
     "https://www.jma.go.jp/bosai/jmatile/data/nowc/{base}/none/{valid}/surf/{element}/{z}/{x}/{y}.png"
 )
+NOWCAST_TIMES_TTL = 60  # 秒（地点の間で時刻の一覧を使い回す）
 NOWCAST_SCAN_INTERVAL = 300  # 秒（雨は 5 分、雷・竜巻は 10 分ごと）
 EVENT_NOWCAST = "jma_weather_nowcast"
 CONF_NOWCAST_CUSTOM = "nowcast_custom_location"
