@@ -216,6 +216,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool
         if warning is not None:
             warning.unregister_area(entry.data[CONF_CLASS20])
             if not warning.has_areas():
+                await warning.async_shutdown()
                 hass.data[DOMAIN].pop("warning", None)
                 hass.data[DOMAIN].pop("tables", None)
                 hass.data[DOMAIN].pop("table_locks", None)

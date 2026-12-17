@@ -138,9 +138,13 @@ class JmaWarningCoordinator(DataUpdateCoordinator[dict[str, dict]]):
     """HAに1つの共有コーディネーター。VPWS50(全国)を1回取得し登録class20のみパース。"""
 
     def __init__(self, hass: HomeAssistant, session, scan_interval: int) -> None:
+        # config_entry=None: 作った地点の entry に結び付けない。結び付くと、その地点を
+        # reload・unload したときに HA が async_shutdown を呼び、共有のまま全地点の更新が止まる
+        # （2026-12-11 の本番）。止めるのは最後の地点が外れたとき（async_unload_entry）。
         super().__init__(
             hass, _LOGGER, name=f"{DOMAIN}_warning",
             update_interval=timedelta(seconds=scan_interval),
+            config_entry=None,
         )
         self._session = session
         self._areas: set[str] = set()

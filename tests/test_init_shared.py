@@ -53,3 +53,34 @@ async def test_two_entries_share_one_warning_coordinator(hass):
         assert await hass.config_entries.async_unload(e2.entry_id)
         await hass.async_block_till_done()
         assert hass.data.get(DOMAIN, {}).get("warning") is None
+
+
+async def test_reloading_first_entry_keeps_shared_warning_coordinator_running(hass):
+    """共有の警報 coordinator を作った地点を reload しても、全地点の警報の更新が止まらない（2026-12-11 の本番の停止）。"""
+    e1 = _entry("4020300"); e1.add_to_hass(hass)
+    e2 = _entry("4420600"); e2.add_to_hass(hass)
+    with patch(
+        "custom_components.jma_weather.coordinator.JmaWarningCoordinator._async_update_data",
+        return_value=_W,
+    ), patch(
+        "custom_components.jma_weather.coordinator.JmaBosaiFeedCoordinator._async_update_data",
+        return_value=_BOSAI,
+    ):
+        assert await hass.config_entries.async_setup(e1.entry_id)
+        await hass.async_block_till_done()
+        shared = e1.runtime_data.warning
+        # 作った地点に結び付けない（結び付けると、その地点の unload で async_shutdown が呼ばれる）
+        assert shared.config_entry is None
+
+        assert await hass.config_entries.async_reload(e1.entry_id)
+        await hass.async_block_till_done()
+        assert e1.runtime_data.warning is shared
+        assert shared._shutdown_requested is False
+        assert shared._unsub_refresh is not None  # 次の定期更新が予定されている
+
+        assert await hass.config_entries.async_unload(e1.entry_id)
+        assert await hass.config_entries.async_unload(e2.entry_id)
+        await hass.async_block_till_done()
+        # 最後の地点が外れたら自分で止める
+        assert shared._shutdown_requested is True
+        assert hass.data.get(DOMAIN, {}).get("warning") is None
