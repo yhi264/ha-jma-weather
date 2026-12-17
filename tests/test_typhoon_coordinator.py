@@ -302,9 +302,12 @@ async def test_bad_report_warned_once_not_refetched(hass, caplog):
     fake = TyphoonFake()
     u = fake.add("VPTW60", "<not xml")
     c = _coord(hass, fake, {"now": NOW})
+    now = {"now": NOW}
+    c._now = lambda: now["now"]
     with caplog.at_level(logging.WARNING):
         for _ in range(3):
             await _run(hass, c)
+            now["now"] += dt.timedelta(minutes=10)  # one scan interval per run
     warns = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warns) == 1 and u.rsplit("/", 1)[-1] in warns[0].getMessage()
     assert fake.calls.count(u) <= 2
@@ -328,3 +331,24 @@ async def test_repeated_fetch_failure_warned_once(hass, caplog):
     fake.fail_bodies.clear()
     await _run(hass, c)
     assert c.data["typhoons"]  # fetch errors are retried
+
+
+async def test_two_locations_same_cycle_do_not_blacklist(hass):
+    """同じ周期に 2 地点が同じ報の解析に失敗しても 1 回に数える。成功で数え直す（失敗・成功・失敗でも入れない）。"""
+    fake = TyphoonFake()
+    u = fake.add("VPTW60", "<not xml")
+    now = {"now": NOW}
+    c1, c2 = _coord(hass, fake, now), _coord(hass, fake, now)
+    await _run(hass, c1)
+    await _run(hass, c2)  # same cycle
+    bad = hass.data["jma_weather"]["bad_reports"]
+    assert u not in bad
+    now["now"] += dt.timedelta(minutes=10)
+    fake.items[0] = (fake.items[0][0], "VPTW60", u, body(STORM, NOW, center=FAR))  # the body is now fine
+    await _run(hass, c1)
+    assert c1.data["typhoons"]  # success resets the count
+    fake.items[0] = (fake.items[0][0], "VPTW60", u, "<not xml")
+    hass.data["jma_weather"].get("tables", {}).pop(u, None)  # forget the cached success
+    now["now"] += dt.timedelta(minutes=10)
+    await _run(hass, c2)
+    assert u not in bad

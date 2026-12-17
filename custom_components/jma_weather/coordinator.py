@@ -115,10 +115,12 @@ from .volcano_parse import (
 )
 from .failures import (
     FETCH_ERRORS,
+    FETCH_LIKE_ERRORS,
     PARSE_ERRORS,
     FailureLog,
     is_bad_report,
     note_parse_failure,
+    note_parse_ok,
     prune_bad_reports,
 )
 from .events import diff_info, diff_warnings, is_older, merge_info_last
@@ -1401,9 +1403,13 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         name = url.rsplit("/", 1)[-1]
         try:
             v = await _shared_report(self.hass, url, self._fetch_text, parse)
+        except (*FETCH_ERRORS, *FETCH_LIKE_ERRORS) as err:
+            _LOGGER.debug("typhoon report %s failed: %s", name, type(err).__name__)
+            self._fetch_failures.failed(url, name)
+            return None
         except PARSE_ERRORS as err:
             _LOGGER.debug("typhoon report %s unparsable: %s", name, type(err).__name__)
-            note_parse_failure(self.hass, _LOGGER, url, name)
+            note_parse_failure(self.hass, _LOGGER, url, name, self._now().timestamp())
             return None
         except FETCH_ERRORS as err:
             _LOGGER.debug("typhoon report %s failed: %s", name, type(err).__name__)
@@ -1413,6 +1419,7 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
             _LOGGER.debug("typhoon report %s failed: %s", name, type(err).__name__)
             return None
         self._fetch_failures.ok(url)
+        note_parse_ok(self.hass, url)
         return v
 
     def _prob_fresh(self, v: dict, now: dt.datetime) -> bool:

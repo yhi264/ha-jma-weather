@@ -15,6 +15,9 @@ from .const import DOMAIN
 PARSE_ERRORS = (ET.ParseError, ValueError, KeyError, TypeError, IndexError)
 FETCH_ERRORS = (aiohttp.ClientError, asyncio.TimeoutError, OSError)
 BAD_REPORT_TRIES = 2
+PARSE_COUNT_WINDOW = 60.0  # seconds: failures of one URL within this window (several locations, one cycle) count once
+# ValueErrors that come from fetching/decoding, not from a bad document: treat as fetch errors (retry)
+FETCH_LIKE_ERRORS = (UnicodeDecodeError, aiohttp.InvalidURL)
 
 
 class FailureLog:
@@ -49,21 +52,33 @@ def is_bad_report(hass: HomeAssistant, url: str) -> bool:
     return url in hass.data.setdefault(DOMAIN, {}).setdefault("bad_reports", set())
 
 
-def note_parse_failure(hass: HomeAssistant, logger: logging.Logger, url: str, what: str) -> bool:
+def note_parse_failure(
+    hass: HomeAssistant, logger: logging.Logger, url: str, what: str, now: float | None = None
+) -> bool:
     """解析の失敗を URL ごとに数える。BAD_REPORT_TRIES 回目で bad_reports に入れ、警告を 1 度だけ出して True。
 
-    what は電文のファイル名（場所は出さない）。台風・火山の両方から呼ぶ。
+    同じ周期の中の複数地点の失敗は 1 回に数える（PARSE_COUNT_WINDOW 秒以内）。成功したら note_parse_ok で数え直す。
+    what は電文のファイル名（場所は出さない）。now は秒（省略時は loop の時計。試験で差し替える）。
     """
     data = hass.data.setdefault(DOMAIN, {})
-    counts: dict[str, int] = data.setdefault("bad_report_counts", {})
-    n = counts.get(url, 0) + 1
-    counts[url] = n
+    counts: dict[str, tuple[int, float]] = data.setdefault("bad_report_counts", {})
+    t = hass.loop.time() if now is None else now
+    n, last = counts.get(url, (0, None))
+    if last is not None and abs(t - last) < PARSE_COUNT_WINDOW:
+        return False  # same cycle, another location
+    n += 1
     if n < BAD_REPORT_TRIES:
+        counts[url] = (n, t)
         return False
     data.setdefault("bad_reports", set()).add(url)
     counts.pop(url, None)
     logger.warning("電文 %s を解析できません。以後は取りません", what)
     return True
+
+
+def note_parse_ok(hass: HomeAssistant, url: str) -> None:
+    """解析に成功したので、その URL の失敗の数を数え直す。"""
+    hass.data.setdefault(DOMAIN, {}).setdefault("bad_report_counts", {}).pop(url, None)
 
 
 def prune_bad_reports(hass: HomeAssistant, live: set[str], kind: re.Pattern[str]) -> None:
