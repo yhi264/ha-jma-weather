@@ -101,6 +101,19 @@ Home Assistant 2024.12 以降が必要です（試験は 2026.12.2 で行って�
 
 **0.12.0:** 土砂災害警戒情報（VXWW50）の `doshakei` の二値センサーをなくしました。上の警報の `dosha` を使ってください（R06 の警報のフィードの土砂災害の警報を見ます）。今ある `doshakei` のエンティティは、0.12.0 の最初の起動で登録から消えます。
 
+**0.12.0 での挙動の変化:**
+
+- `jma_weather_*` のイベントはすべて、エンティティの状態を更新した後に流します（自動化が状態を読むと新しい値になっています）。
+- ナウキャスト: ある要素が古い・無い・失敗だった回の後、最初の正常な回は状態を入れるだけで `*_approaching` のイベントは流しません。雷・竜巻の失敗は要素ごとに数えます。
+- 天気予報: 報の直後は、`pop_now` は直前の報の現在の枠を使います。17 時の報から 0 時までは、`temp_max_today` は前の報の値を保ち（`temp_max` の変化のイベントも誤って出しません）、「今日」は次の取得を待たずに日本時間の 0・6・12・18 時に切り替わります。再起動の直後は引き継ぐ直前の報が無いので、新しい報をそのまま使います。
+- `kirokuame` の `jma_weather_info` に `source` が付きます（下を参照）。新形式の報は情報タグで種類を決めます。
+- 文章の情報: 起動時は表示している本文だけを取ります。取れ続けない本文は警告を 1 回ログに出し、6 回で諦めます。取消の線状降水帯の報で `senjo` を off にします。
+- 台風: VPTW6x を受けます。同じ時刻の訂正を確実に選びます。`warning_area` の `eta` が解析時刻のことがあります（すでに域の中）。古い確率の報は捨てます。解析できない報はログを 1 回だけ出し、取り直しません。
+- 火山: 周辺海域の警報を市町村ごとに除きます。降灰の量は新旧のコード表をまたいで正しく比べます。
+- 指定河川洪水予報: 川だけで `binary_sensor.…_kozui` が on になるとき、`level`・`status` は最も高い川を示します（`status` は川の種類。例「レベル２氾濫注意報」）。遅れて取れた古い電文は、新しい電文の後に流しません。府県の一覧の無い取消の電文も扱います。
+- ログに、地図タイルの座標・アメダスの観測所の URL・市町村コードを出しません（コーディネーターの名前は短いエントリー ID）。
+- 気象庁のフィードは 1 回だけ取り、地点どうしで共有します。
+
 ## イベント（0.3.0）
 
 自動化のトリガーに使える HA のイベントを流します。HA の起動直後・統合の読み込み直し・地点を足した最初の取得では流しません（再起動のたびに通知が鳴らないように）。取得に失敗した回も流しません。
@@ -114,25 +127,27 @@ Home Assistant 2024.12 以降が必要です（試験は 2026.12.2 で行って�
 | `class20_code` / `area_name` | 市町村コード・市町村名 |
 | `group` / `phenomenon` | 現象（上の表の group・日本語名） |
 | `change` | `issued`（発表）/ `upgraded`（格上げ。注意報→警報、警戒レベルの上昇など）/ `downgraded`（格下げ）/ `changed`（同じ強さの別の報）/ `cleared`（解除） |
-| `before` / `after` | `{code, name, kind, level}`（`kind` は 注意報・警報・特別警報）。無いときは null |
+| `before` / `after` | `{code, name, kind, level}`（`kind` は 注意報・警報・特別警報。表に無いコードは名前で決めます: 特別警報 → 特別警報、警報 → 警報、ほかは注意報。0.7.0 から）。無いときは null |
 | `report_datetime` | 発表時刻 |
 
 ### `jma_weather_info` — 防災情報の新しい報
 
-竜巻注意情報・記録的短時間大雨情報が新しく出るたびに 1 回流します。地点の市町村を含まない竜巻注意情報では流しません。キーは `kind`（`tatsumaki` / `kirokuame`。0.11.x までは `doshakei` も）、`class20_code`、`area_name`、`active`、`info_type`、`headline`、`report_datetime` と、上の防災情報センサーの属性と同じもの。
+竜巻注意情報・記録的短時間大雨情報が新しく出るたびに 1 回流します。地点の市町村を含まない竜巻注意情報では流しません。キーは `kind`（`tatsumaki` / `kirokuame`。0.11.x までは `doshakei` も）、`class20_code`、`area_name`、`active`、`info_type`、`headline`、`report_datetime` と、上の防災情報センサーの属性と同じもの。`kirokuame` には `source`（`VPFJ50` は旧形式、`VPBS50` は新形式の気象防災速報）が付きます。同じ雨が両方の形式で 10 分以内に出ても 1 回だけ流します。
+
+記録的短時間大雨情報（と、市町村の一覧の無い竜巻注意情報）は府県単位なので、同じ府県の地点ごとに同じ報が 1 回ずつ流れます。`class20_code` で絞るか、`report_datetime` で重複を除いてください。
 
 ```yaml
 automation:
   - alias: 東京都千代田区の大雨が警報以上に上がったら通知
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_warning
         event_data:
           class20_code: "1310100"
           group: ooame
           change: upgraded
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "{{ trigger.event.data.area_name }}: {{ trigger.event.data.after.name }}"
 ```
@@ -162,16 +177,16 @@ automation:
 ```yaml
 automation:
   - alias: 明日の予報が雨に変わった
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_forecast
         event_data:
           class20_code: "1310100"
           kind: forecast
-    condition:
+    conditions:
       - "{{ trigger.event.data.changes | selectattr('date', 'eq', (now() + timedelta(days=1)).date() | string) | selectattr('field', 'eq', 'condition') | selectattr('after', 'in', ['rainy', 'pouring', 'lightning-rainy', 'snowy-rainy']) | list | count > 0 }}"
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "{{ trigger.event.data.area_name }}：明日の予報が雨に変わりました"
 ```
@@ -214,12 +229,12 @@ automation:
 ```yaml
 automation:
   - alias: 35℃ を超えた
-    trigger:
-      - platform: numeric_state
+    triggers:
+      - trigger: numeric_state
         entity_id: sensor.jma_weather_1310100_am_temp
         above: 35
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "気温が 35℃ を超えました"
 ```
@@ -258,14 +273,14 @@ automation:
 ```yaml
 automation:
   - alias: 雨が来る
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_nowcast
         event_data:
           class20_code: "1310100"
           kind: rain_approaching
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "あと {{ trigger.event.data.minutes }} 分ほどで雨が降りそうです"
 ```
@@ -294,17 +309,17 @@ automation:
 ```yaml
 automation:
   - alias: 土砂災害の危険度が高い
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_kikikuru
         event_data:
           class20_code: "1310100"
           element: land
           direction: up
-    condition:
+    conditions:
       - "{{ trigger.event.data.level >= 3 }}"
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "土砂キキクル: {{ trigger.event.data.label }}"
 ```
@@ -333,15 +348,15 @@ automation:
 ```yaml
 automation:
   - alias: 大雨の気象解説情報
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_text
         event_data:
           class20_code: "1310100"
-    condition:
+    conditions:
       - "{{ '大雨' in trigger.event.data.tags }}"
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "{{ trigger.event.data.title }}: {{ trigger.event.data.headline }}"
 ```
@@ -374,14 +389,14 @@ automation:
 ```yaml
 automation:
   - alias: 台風の暴風域に入った
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_typhoon
         event_data:
           class20_code: "1310100"
           kind: storm_entered
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "台風{{ trigger.event.data.number }}号の暴風域に入りました"
 ```
@@ -400,7 +415,7 @@ automation:
 | `sensor.jma_weather_<class20>_kozui_level` | 対象の川の段階の最大。0 なし、2 氾濫注意、3 氾濫警戒、4 氾濫危険、5 氾濫発生。取れないときは unknown |
 | `binary_sensor.jma_weather_<class20>_kozui`（既存） | 対象の川のどれかがレベル２以上なら `on`（旧形式の洪水警報・注意報でも `on`） |
 
-属性: `kozui_level` は `rivers`（発表中の川ごとに `code`・`name`・`level`・`kind`・`condition`・`headline`・`report_datetime`）・`mode`（`prefecture` / `selected`）・`watched`（選んだ川）。`kozui` の binary_sensor にも `rivers`。
+属性: `kozui_level` は `rivers`（発表中の川ごとに `code`・`name`・`level`・`kind`・`condition`・`headline`・`report_datetime`）・`mode`（`prefecture` / `selected`）・`watched`（選んだ川）。`kozui` の binary_sensor にも `rivers` があり、`level`・`status` は警報に従います。川だけで on のときは最も高い川を示します（`status` は川の種類。例「レベル２氾濫注意報」）。
 48 時間より新しい電文が無い川は、発表中から外します。取得に失敗している間、`kozui_level` は unknown になりますが、`kozui` の binary_sensor は最後に取れた川の状態を保ちます。
 
 E のキキクルの `ks_river` は地図のデータ（ナウキャストの点の近くの区間）で、こちらは電文です。
@@ -413,16 +428,16 @@ E のキキクルの `ks_river` は地図のデータ（ナウキャストの点
 ```yaml
 automation:
   - alias: 近くの川が氾濫警戒以上
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_kozui
         event_data:
           class20_code: "4120100"
           direction: up
-    condition:
+    conditions:
       - "{{ trigger.event.data.level >= 3 }}"
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "{{ trigger.event.data.river_name }}: {{ trigger.event.data.headline }}"
 ```
@@ -438,12 +453,12 @@ automation:
 ```yaml
 automation:
   - alias: 雷注意報が出たら通知
-    trigger:
-      - platform: state
+    triggers:
+      - trigger: state
         entity_id: binary_sensor.jma_weather_1310100_kaminari
         to: "on"
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "千代田区に雷注意報が発表されました"
 ```

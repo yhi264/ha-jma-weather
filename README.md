@@ -104,6 +104,19 @@ Attributes: `info_type`, `report_datetime`, `headline`, plus `valid_until` and `
 
 **0.12.0:** the `doshakei` binary sensor (土砂災害警戒情報, VXWW50) was removed — use the `dosha` warning sensor above, which covers the landslide warnings in the R06 warning feed. Existing `doshakei` entities are removed from the entity registry on the first start of 0.12.0.
 
+**Behaviour changes in 0.12.0:**
+
+- All `jma_weather_*` events now fire after the entity states have been updated, so an automation reading a state sees the new value.
+- Nowcast: after a round in which an element was stale, missing or failed, the first good round only sets the state (no `*_approaching` event). Thunder and tornado failures are counted per element.
+- Forecast: right after each report, `pop_now` uses the previous report's current slot; from the 17:00 report until midnight `temp_max_today` keeps the earlier report's value (no false `temp_max` change event); "today" rolls over at JST 0/6/12/18 without waiting for the next fetch. Right after a restart there is no previous report to carry over, so the new report is used as it is.
+- `jma_weather_info` for `kirokuame` has a `source` key (see below); new-format reports are classified by their information tag (情報タグ).
+- Text information: at startup only the bodies that are displayed are fetched; a body that keeps failing logs one warning and is given up after 6 tries; a cancelled (取消) linear rainband report turns `senjo` off.
+- Typhoon: VPTW6x products are accepted; same-time corrections are chosen reliably; the `warning_area` event's `eta` can be the analysis time (you are already inside the area); stale probability reports are dropped; an unparsable report is logged once and not fetched again.
+- Volcano: surrounding-sea warnings are excluded per municipality; ashfall amounts are compared correctly across the old and new code tables.
+- Designated-river flood: when rivers alone turn `binary_sensor.…_kozui` on, its `level` / `status` show the highest river (`status` is the river's kind, e.g. 「レベル２氾濫注意報」); an older bulletin fetched late no longer fires after a newer one; a cancellation without a prefecture list is still handled.
+- Logs no longer contain map-tile coordinates, AMeDAS station URLs or the municipality code (coordinator names use a short entry id).
+- JMA feeds are fetched once and shared between locations.
+
 ## Events (0.3.0)
 
 The integration fires Home Assistant events you can use as automation triggers. No events are fired on the first fetch after Home Assistant starts, the integration reloads, or a location is added (so a restart never re-notifies), nor on a failed fetch.
@@ -117,25 +130,27 @@ Fired once per location × phenomenon when something changes (not on an unchange
 | `class20_code` / `area_name` | municipality code / name |
 | `group` / `phenomenon` | phenomenon (group from the table above / Japanese name) |
 | `change` | `issued` / `upgraded` (advisory→warning, higher alert level, …) / `downgraded` / `changed` (different report of equal strength) / `cleared` |
-| `before` / `after` | `{code, name, kind, level}` (`kind` is 注意報 / 警報 / 特別警報), or null |
+| `before` / `after` | `{code, name, kind, level}` (`kind` is 注意報 / 警報 / 特別警報; a code missing from the table is classified by its name — 特別警報 → 特別警報, 警報 → 警報, anything else → 注意報, since 0.7.0), or null |
 | `report_datetime` | issue time |
 
 ### `jma_weather_info` — a new disaster-prevention report
 
-Fired once for each new tornado advisory or record short-time heavy rain report. Tornado advisories that do not list your municipality are not fired. Keys: `kind` (`tatsumaki` / `kirokuame`; `doshakei` until 0.11.x), `class20_code`, `area_name`, `active`, `info_type`, `headline`, `report_datetime`, plus the same extras as the sensor attributes above.
+Fired once for each new tornado advisory or record short-time heavy rain report. Tornado advisories that do not list your municipality are not fired. Keys: `kind` (`tatsumaki` / `kirokuame`; `doshakei` until 0.11.x), `class20_code`, `area_name`, `active`, `info_type`, `headline`, `report_datetime`, plus the same extras as the sensor attributes above. For `kirokuame`, `source` is `VPFJ50` (old format) or `VPBS50` (new 気象防災速報 format); the same rainfall reported in both formats within 10 minutes fires once.
+
+Record short-time heavy rain reports (and tornado advisories that have no municipality list) are issued per prefecture, so every location in the same prefecture receives the same report once. Filter with `class20_code`, or drop duplicates with `report_datetime`.
 
 ```yaml
 automation:
   - alias: Heavy rain escalated to a warning or higher
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_warning
         event_data:
           class20_code: "1310100"
           group: ooame
           change: upgraded
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "{{ trigger.event.data.area_name }}: {{ trigger.event.data.after.name }}"
 ```
@@ -165,16 +180,16 @@ Fired once per new report (not on the first fetch after startup, not on failures
 ```yaml
 automation:
   - alias: Tomorrow's forecast turned rainy
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_forecast
         event_data:
           class20_code: "1310100"
           kind: forecast
-    condition:
+    conditions:
       - "{{ trigger.event.data.changes | selectattr('date', 'eq', (now() + timedelta(days=1)).date() | string) | selectattr('field', 'eq', 'condition') | selectattr('after', 'in', ['rainy', 'pouring', 'lightning-rainy', 'snowy-rainy']) | list | count > 0 }}"
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "{{ trigger.event.data.area_name }}: tomorrow's forecast changed to rain"
 ```
@@ -217,12 +232,12 @@ Thresholds (heat, strong wind, heavy rain) are left to automations:
 ```yaml
 automation:
   - alias: Hot outside
-    trigger:
-      - platform: numeric_state
+    triggers:
+      - trigger: numeric_state
         entity_id: sensor.jma_weather_1310100_am_temp
         above: 35
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "It is above 35 °C."
 ```
@@ -261,14 +276,14 @@ Keys: `kind`, `class20_code`, `area_name`, `basetime`, plus the extra keys. Each
 ```yaml
 automation:
   - alias: Rain is coming
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_nowcast
         event_data:
           class20_code: "1310100"
           kind: rain_approaching
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "Rain in about {{ trigger.event.data.minutes }} minutes."
 ```
@@ -297,17 +312,17 @@ Fired for each element whose level changed, up or down. Keys: `class20_code`, `a
 ```yaml
 automation:
   - alias: Landslide risk is high
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_kikikuru
         event_data:
           class20_code: "1310100"
           element: land
           direction: up
-    condition:
+    conditions:
       - "{{ trigger.event.data.level >= 3 }}"
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "Landslide risk: {{ trigger.event.data.label }}"
 ```
@@ -336,15 +351,15 @@ A regional report is fired for **every** location in that region, so filter by `
 ```yaml
 automation:
   - alias: Heavy rain commentary
-    trigger:
-      - platform: event
+    triggers:
+      - trigger: event
         event_type: jma_weather_text
         event_data:
           class20_code: "1310100"
-    condition:
+    conditions:
       - "{{ '大雨' in trigger.event.data.tags }}"
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "{{ trigger.event.data.title }}: {{ trigger.event.data.headline }}"
 ```
@@ -371,6 +386,21 @@ Per location: the probability of entering a typhoon's storm area, the nearest ty
 
 Keys: `class20_code`, `area_name`, `kind`, `event_id`, `number`, `name`, `report_datetime`, `distance_km`. `kind` is `formed`, `warning_area` (the forecast storm-warning area newly covers you; `eta` is the first forecast time), `storm_entered` or `storm_left`.
 
+```yaml
+automation:
+  - alias: Inside a typhoon's storm area
+    triggers:
+      - trigger: event
+        event_type: jma_weather_typhoon
+        event_data:
+          class20_code: "1310100"
+          kind: storm_entered
+    actions:
+      - action: notify.mobile_app
+        data:
+          message: "Typhoon No. {{ trigger.event.data.number }}: you are now inside the storm area."
+```
+
 ### `jma_weather_volcano`
 
 Keys: `class20_code`, `area_name`, `kind`, `volcano`, `volcano_code`, `info_type`, `report_datetime`, `headline`. `kind` is `warning` (`level`, `last_level`, `condition`), `eruption` (eruption flash for your municipality or a volcano within 60 km) or `ashfall` (`amount`).
@@ -390,7 +420,7 @@ Flood forecast bulletins for rivers designated by the national or prefectural go
 | `sensor.jma_weather_<class20>_kozui_watched` (0.10.1) | Names of the chosen rivers, or `<prefecture>の指定河川すべて` in prefecture mode. Attributes: `mode`, `rivers`, `codes`, `prefecture` |
 | `binary_sensor.jma_weather_<class20>_kozui` (existing) | `on` while any watched river is at Level 2 or above (also `on` for old-format flood warnings/advisories) |
 
-Attributes: `kozui_level` has `rivers` (per active river: `code`, `name`, `level`, `kind`, `condition`, `headline`, `report_datetime`), `mode` (`prefecture` / `selected`) and `watched`. The `kozui` binary sensor also has `rivers`.
+Attributes: `kozui_level` has `rivers` (per active river: `code`, `name`, `level`, `kind`, `condition`, `headline`, `report_datetime`), `mode` (`prefecture` / `selected`) and `watched`. The `kozui` binary sensor also has `rivers`, and its `level` / `status` follow the warnings; when rivers alone turn it on they show the highest river (`status` is the river's kind, e.g. 「レベル２氾濫注意報」).
 A river with no bulletin in the last 48 hours is no longer listed as active. While fetching fails, `kozui_level` is `unknown` but the `kozui` binary sensor keeps the last known rivers.
 
 The kikikuru `ks_river` sensor (0.7.0) reads the risk map near the nowcast point; this one reads the bulletins.
@@ -400,6 +430,23 @@ The options dialog shows the rivers and volcanoes currently watched (0.10.1). JM
 
 Fired for every bulletin about a watched river (new, continued, lifted, corrected, cancelled). Keys: `class20_code`, `area_name`, `river_code`, `river_name`, `level`, `previous`, `direction` (`up` / `down` / `same`), `kind`, `kind_code`, `condition`, `info_type`, `headline`, `report_datetime`, `mode`.
 Not fired on the first fetch after start-up or on the first fetch after a failure (bulletins from that time still reach the sensor; also trigger on `kozui_level` state changes if you must not miss one). A cancellation has `level` 0.
+
+```yaml
+automation:
+  - alias: A nearby river is at Level 3 or higher
+    triggers:
+      - trigger: event
+        event_type: jma_weather_kozui
+        event_data:
+          class20_code: "1310100"
+          direction: up
+    conditions:
+      - "{{ trigger.event.data.level >= 3 }}"
+    actions:
+      - action: notify.mobile_app
+        data:
+          message: "{{ trigger.event.data.river_name }}: {{ trigger.event.data.headline }}"
+```
 
 > **Note:** The public bulletins carry only the headline; water levels, rainfall and the districts expected to flood are not included. Corrected and cancelled bulletins have not been seen in real data yet.
 
@@ -412,12 +459,12 @@ Add the integration once per location (1 config entry = 1 location). Locations i
 ```yaml
 automation:
   - alias: Notify on thunderstorm advisory
-    trigger:
-      - platform: state
+    triggers:
+      - trigger: state
         entity_id: binary_sensor.jma_weather_1310100_kaminari
         to: "on"
-    action:
-      - service: notify.mobile_app
+    actions:
+      - action: notify.mobile_app
         data:
           message: "A thunderstorm advisory has been issued for your area."
 ```
