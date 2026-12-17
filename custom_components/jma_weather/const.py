@@ -180,6 +180,7 @@ NOWCAST_MAX_AGE_MINUTES = 30
 KIKIKURU_TIMES_URL = "https://www.jma.go.jp/bosai/jmatile/data/risk/targetTimes.json"
 KIKIKURU_DATA_URL = "https://www.jma.go.jp/bosai/jmatile/data/risk/{base}/{member}/{valid}/surf/{element}/"
 KIKIKURU_SCAN_INTERVAL = 600
+KIKIKURU_TIMES_TTL = 60  # 秒（地点の間で時刻の一覧を使い回す）
 EVENT_KIKIKURU = "jma_weather_kikikuru"
 CONF_KIKIKURU_RADIUS = "kikikuru_radius_km"
 DEFAULT_KIKIKURU_RADIUS = 2.0

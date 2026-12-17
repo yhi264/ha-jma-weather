@@ -3,9 +3,11 @@ from kikikuru_fake import latlon_to_tile_xy, mvt, offset
 
 from custom_components.jma_weather.kikikuru_parse import (
     RISK_COLORS,
+    alert_level,
     decode_mvt,
     dist_point_segment_km,
     geojson_lines,
+    level_label,
     max_level_near,
     risk_time,
     tile_xy_to_latlon,
@@ -112,3 +114,15 @@ def test_decode_mvt_gzip():
     data = mvt({"flood": [({"level": 2}, [[(0, 0), (4096, 4096)]])]})
     assert decode_mvt(gzip.compress(data), "flood") == decode_mvt(data, "flood")
     assert decode_mvt(gzip.compress(data), "flood")[0][0] == {"level": 2}
+
+
+def test_alert_level_and_label():
+    assert alert_level("land", 0) is None
+    assert alert_level("land", None) is None
+    assert alert_level("land", 2) == 3
+    assert alert_level("river", 1) is None
+    assert alert_level("river", 3) == 3
+    assert level_label("river", 1) == "段階1"
+    assert level_label("land", 1) == "注意"
+    assert level_label("land", None) is None
+    assert level_label("land", 9) == "9"

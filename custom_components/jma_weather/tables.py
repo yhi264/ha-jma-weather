@@ -8,7 +8,8 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
-from .const import DOMAIN
+from .const import DOMAIN, KIKIKURU_SCAN_INTERVAL
+from .kikikuru_parse import geojson_lines
 
 
 async def async_get_table(
@@ -73,6 +74,16 @@ async def async_get_tile(
 ) -> bytes | None:
     """url のタイルを返す。10 分は手元に置き、地点をまたいで 1 回だけ引く。None（404）は 1 分だけ置く。"""
     return await async_get_expiring(hass, "tiles", url, fetch, _ttl)
+
+
+async def async_get_river(
+    hass: HomeAssistant, url: str, fetch: Callable[[str], Awaitable[Any]]
+) -> Any:
+    """指定河川洪水予報の全国の GeoJSON を、geojson_lines で解いた形で地点の間で共有する。次の基準時刻が来たら刈る。"""
+    async def _fetch(u: str) -> Any:
+        return geojson_lines(await fetch(u))
+
+    return await async_get_expiring(hass, "river", url, _fetch, lambda _: KIKIKURU_SCAN_INTERVAL)
 
 
 async def async_get_fresh(

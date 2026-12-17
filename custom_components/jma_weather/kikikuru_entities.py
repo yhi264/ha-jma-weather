@@ -9,7 +9,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import CONF_CLASS20, DOMAIN
 from .device import jma_device_info
-from .kikikuru_parse import KIKIKURU_LABELS, RIVER_LABELS
+from .kikikuru_parse import alert_level, level_label
 
 # key -> (name, icon)
 KIKIKURU_SENSORS: dict[str, tuple[str, str]] = {
@@ -20,14 +20,6 @@ KIKIKURU_SENSORS: dict[str, tuple[str, str]] = {
 }
 # element -> level at or above which it counts as 警戒 (alert level 3)
 ALERT_FROM = {"land": 2, "inund": 2, "flood": 2, "river": 3}
-
-
-def _alert_level(key: str, level: int | None) -> int | None:
-    if not level:
-        return None
-    if key == "river":
-        return level if level >= 2 else None  # level 1 is below 氾濫注意
-    return level + 1
 
 
 class _KikikuruBase(CoordinatorEntity):
@@ -65,10 +57,9 @@ class JmaKikikuruSensor(_KikikuruBase, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
         level = self._level(self._key)
-        labels = RIVER_LABELS if self._key == "river" else KIKIKURU_LABELS
         attrs = self._common_attrs()
-        attrs["label"] = None if level is None else labels.get(level, str(level))
-        al = _alert_level(self._key, level)
+        attrs["label"] = level_label(self._key, level)
+        al = alert_level(self._key, level)
         if al is not None:
             attrs["alert_level"] = al
         if self._key in ("flood", "river"):

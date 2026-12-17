@@ -60,6 +60,7 @@ from .const import (
     KIKIKURU_DATA_URL,
     KIKIKURU_MAX_AGE_MINUTES,
     KIKIKURU_SCAN_INTERVAL,
+    KIKIKURU_TIMES_TTL,
     KIKIKURU_TIMES_URL,
     KIKIKURU_ZOOM,
     BOSAI_FEED_URL,
@@ -112,11 +113,10 @@ from .events import diff_info, diff_warnings, is_older, merge_info_last
 from .forecast_events import diff_days
 from .forecast_parse import parse_forecast, parse_overview, resolve_areas
 from .kikikuru_parse import (
-    KIKIKURU_LABELS,
     RISK_COLORS,
-    RIVER_LABELS,
+    alert_level,
     decode_mvt,
-    geojson_lines,
+    level_label,
     line_within,
     max_level_near,
     risk_time,
@@ -129,7 +129,7 @@ from .nowcast_parse import (
 )
 from .warning_r06 import parse_warnings_r06
 from .area import AREA_URL, resolve_class15
-from .tables import async_get_fresh, async_get_table, async_get_tile
+from .tables import async_get_fresh, async_get_river, async_get_table, async_get_tile
 from .text_parse import body_names, center_of, latest_report, parse_text_xml, row_tags, select_rows, senjo_active
 
 _LOGGER = logging.getLogger(__name__)
@@ -896,20 +896,6 @@ def _feature_level(props: dict) -> int | None:
         raise ValueError(f"unexpected level {level!r}") from err
 
 
-def _alert_level(element: str, level: int | None) -> int | None:
-    if not level:
-        return None
-    if element == "river":
-        return level if level >= 2 else None  # level 1 is below 氾濫注意
-    return level + 1
-
-
-def _label(element: str, level: int | None) -> str | None:
-    if level is None:
-        return None
-    return (RIVER_LABELS if element == "river" else KIKIKURU_LABELS).get(level, str(level))
-
-
 class JmaKikikuruCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """地点ごとのキキクル（土砂・浸水・洪水）と指定河川洪水予報。段階の変化で jma_weather_kikikuru を流す。"""
 
@@ -943,6 +929,7 @@ class JmaKikikuruCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str,
         self._el_failed: dict[str, bool] = {el: False for el in _KIKIKURU_ELEMENTS}
         self._first = True
         self._warned_colors: set[tuple] = set()
+        self._times_ttl = KIKIKURU_TIMES_TTL
 
     @staticmethod
     def _unknown(element: str) -> dict:
@@ -1013,8 +1000,9 @@ class JmaKikikuruCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str,
     async def _river(self, t, lat: float, lon: float) -> dict:
         hits: list[tuple[int, str]] = []
         for element in ("designated_river", "designated_river_nation"):
-            doc = await self._fetch_json(self._url(t, element) + "data.geojson")
-            for props, pts in geojson_lines(doc):
+            lines = await async_get_river(
+                self.hass, self._url(t, element) + "data.geojson", self._fetch_json)
+            for props, pts in lines:
                 level = _feature_level(props)
                 if level is not None and line_within(pts, lat, lon, self.radius_km):
                     hits.append((level, str(props.get("fcstAreaNameJP") or "")))
@@ -1034,7 +1022,8 @@ class JmaKikikuruCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str,
 
     async def _update(self) -> dict[str, Any]:
         (lat, lon), self._source = await self._nowcast.async_location()
-        t = risk_time(await self._fetch_json(KIKIKURU_TIMES_URL))
+        t = risk_time(await async_get_fresh(
+            self.hass, KIKIKURU_TIMES_URL, self._fetch_json, self._times_ttl))
         if t is None:
             raise UpdateFailed("no latest kikikuru time")
         new_base = t[0] != self._base
@@ -1076,8 +1065,8 @@ class JmaKikikuruCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str,
             "level": level,
             "previous": previous,
             "direction": "up" if level > previous else "down",
-            "label": _label(element, level),
-            "alert_level": _alert_level(element, level),
+            "label": level_label(element, level),
+            "alert_level": alert_level(element, level),
             "basetime": self._basetime.isoformat() if self._basetime else None,
         }
         if element == "river":

@@ -18,6 +18,24 @@ RISK_COLORS: list[tuple[tuple[int, int, int], int]] = [
 KIKIKURU_LABELS = {0: "なし", 1: "注意", 2: "警戒", 3: "危険", 4: "災害切迫"}
 RIVER_LABELS = {0: "なし", 1: "段階1", 2: "氾濫注意", 3: "氾濫警戒", 4: "氾濫危険", 5: "氾濫発生"}
 
+
+
+def alert_level(element: str, level: int | None) -> int | None:
+    """段階を警戒レベル相当（3 以上が警戒）に直す。なし・指定河川の段階 1 は None。"""
+    if not level:
+        return None
+    if element == "river":
+        return level if level >= 2 else None  # level 1 is below 氾濫注意
+    return level + 1
+
+
+def level_label(element: str, level: int | None) -> str | None:
+    """段階の日本語の名前。知らない段階は数字のまま、None は None。"""
+    if level is None:
+        return None
+    return (RIVER_LABELS if element == "river" else KIKIKURU_LABELS).get(level, str(level))
+
+
 _KM_PER_DEG = 111.32
 
 LatLon = tuple[float, float]

@@ -23,6 +23,7 @@ def _coord(hass, fake, radius=2.0):
     c = JmaKikikuruCoordinator(hass, None, "4420100", "大分市", _Nowcast(), radius_km=radius)
     c._fetch_json = fake.json
     c._fetch_tile = fake.tile
+    c._times_ttl = 0  # tests do not advance time.monotonic
     c._now = lambda: fake.base.astimezone(JST) + dt.timedelta(minutes=3)
     return c
 
@@ -261,3 +262,40 @@ async def test_tile_http_error_log_has_no_tile(hass, caplog):
     assert f"/{x}/{y}." not in caplog.text
     assert f"/{x}/{y}" not in caplog.text
     assert "HTTP 403" in caplog.text
+
+
+async def test_river_geojson_shared_between_locations(hass):
+    fake = KikikuruFake()
+    fake.river = [({"level": 4, "fcstAreaNameJP": "〇〇川上流"}, _line(1.0))]
+    a = _coord(hass, fake)
+    b = _coord(hass, fake)
+    await a.async_refresh()
+    await b.async_refresh()
+    assert a.last_update_success and b.last_update_success
+    assert b.data["river"]["areas"] == ["〇〇川上流"]
+    assert len([u for u in fake.calls if u.endswith("designated_river/data.geojson")]) == 1
+    assert len([u for u in fake.calls if u.endswith("designated_river_nation/data.geojson")]) == 1
+
+
+async def test_river_geojson_failure_not_cached(hass):
+    fake = KikikuruFake()
+    fake.river = [({"level": 3, "fcstAreaNameJP": "〇〇川"}, _line(1.0))]
+    fake.fail = {"river"}
+    c = _coord(hass, fake)
+    await c.async_refresh()
+    assert c.data["river"]["level"] is None
+    fake.fail = set()
+    c._result["river"] = c._unknown("river")
+    await c.async_refresh()
+    assert c.data["river"]["level"] == 3
+
+
+async def test_times_shared_between_locations(hass):
+    fake = KikikuruFake()
+    a = _coord(hass, fake)
+    b = _coord(hass, fake)
+    a._times_ttl = b._times_ttl = 60
+    await a.async_refresh()
+    await b.async_refresh()
+    assert a.last_update_success and b.last_update_success
+    assert len([u for u in fake.calls if u.endswith("targetTimes.json")]) == 1

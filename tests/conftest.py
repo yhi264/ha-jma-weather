@@ -283,6 +283,7 @@ def setup_kikikuru_entry(hass, setup_nowcast_entry):
     patches = [
         patch(m + "JmaKikikuruCoordinator._fetch_json", k_json),
         patch(m + "JmaKikikuruCoordinator._fetch_tile", k_tile),
+        patch(m + "KIKIKURU_TIMES_TTL", 0),  # tests do not advance time.monotonic
         patch(m + "JmaKikikuruCoordinator._now",
               lambda self: kfake.base.astimezone(jst) + dt.timedelta(minutes=3)),
     ]
