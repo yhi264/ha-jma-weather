@@ -25,7 +25,9 @@ async def run(coord, tatsu_result):
     with patch.object(coord, "_fetch_text", side_effect=fetch), \
          patch(M + "parse_tatsumaki", return_value=tatsu_result), \
          patch(M + "parse_kirokuame", return_value=dict(EMPTY)):
-        return await coord._async_update_data()
+        data = await coord._async_update_data()
+        coord.async_set_updated_data(data)
+        return data
 
 
 def make(hass):

@@ -28,7 +28,9 @@ async def run(coord, result):
     with patch.object(coord, "_fetch_text", side_effect=_fetch), patch(
         "custom_components.jma_weather.coordinator.parse_warnings_r06", return_value=result
     ):
-        return await coord._async_update_data()
+        data = await coord._async_update_data()
+        coord.async_set_updated_data(data)
+        return data
 
 
 def make(hass):
@@ -104,3 +106,70 @@ async def test_stale_older_report_ignored(hass):
     await run(coord, new)
     await hass.async_block_till_done()
     assert events == []
+
+
+async def test_event_after_listeners(hass):
+    """イベントは、状態の更新（リスナー）の後に流れる。"""
+    seen = []
+    coord = make(hass)
+
+    def on_update():
+        seen.append("listener")
+
+    unsub = coord.async_add_listener(on_update)
+
+    def on_event(event):
+        seen.append(("event", coord.data["4020300"]["warnings"][0]["code"]))
+
+    hass.bus.async_listen("jma_weather_warning", on_event)
+    with patch.object(coord, "_fetch_text", side_effect=_fetch):
+        with patch("custom_components.jma_weather.coordinator.parse_warnings_r06",
+                   return_value={"4020300": area()}):
+            await coord.async_refresh()
+        with patch("custom_components.jma_weather.coordinator.parse_warnings_r06",
+                   return_value={"4020300": area("14")}):
+            await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert seen[-2:] == ["listener", ("event", "14")]
+    unsub()
+    await coord.async_shutdown()
+
+
+async def test_unregister_during_fetch(hass):
+    """取得の最中に地点を外しても、その地点の記録・結果・イベントが残らない（A3）。"""
+    events = async_capture_events(hass, "jma_weather_warning")
+    coord = make(hass)
+    await run(coord, {"4020300": area()})
+    assert "4020300" in coord._last
+    calls = []
+
+    async def fetch(url):
+        calls.append(url)
+        if len(calls) == 1:
+            coord.unregister_area("4020300")
+        return await _fetch(url)
+
+    with patch.object(coord, "_fetch_text", side_effect=fetch), patch(
+        "custom_components.jma_weather.coordinator.parse_warnings_r06",
+        side_effect=lambda x, areas: {c: area("14") for c in areas},
+    ):
+        data = await coord._async_update_data()
+    await hass.async_block_till_done()
+    assert "4020300" not in coord._last and "4020300" not in data and events == []
+
+
+async def test_first_run_queue_empty(hass):
+    """最初の回は比べず、待ち行列の分が後の回に漏れない。"""
+    events = async_capture_events(hass, "jma_weather_warning")
+    coord = make(hass)
+    with patch.object(coord, "_fetch_text", side_effect=_fetch), patch(
+        "custom_components.jma_weather.coordinator.parse_warnings_r06",
+        return_value={"4020300": area("14")},
+    ):
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+        assert events == [] and coord._pending_events == []
+        await coord.async_refresh()
+        await hass.async_block_till_done()
+    assert events == []
+    await coord.async_shutdown()

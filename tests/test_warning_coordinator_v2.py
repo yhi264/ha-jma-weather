@@ -27,6 +27,7 @@ async def test_coordinator_parses_registered_areas(hass):
 
     with patch.object(coord, "_fetch_text", side_effect=fake_fetch):
         data = await coord._async_update_data()
+        coord.async_set_updated_data(data)
     assert data["4020300"]["count"] == 2
     assert data["4420600"]["warnings"][0]["code"] == "16"
     assert "4720100" not in data

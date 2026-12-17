@@ -8,7 +8,7 @@ from datetime import timedelta
 from typing import Any
 
 import aiohttp
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .amedas_parse import (
@@ -133,7 +133,28 @@ from .text_parse import body_names, center_of, latest_report, parse_text_xml, ro
 
 _LOGGER = logging.getLogger(__name__)
 
-class JmaWarningCoordinator(DataUpdateCoordinator[dict[str, dict]]):
+class _EventsAfterUpdate:
+    """イベントを待ち行列に積み、状態の更新（リスナーの通知）の後に流す mixin。
+
+    HA は取得した data を保存してから async_update_listeners を呼ぶ。
+    そこで super() の後にイベントを流せば、イベントの受け手が
+    coordinator.data やエンティティの状態を読むとき、新しい値が見える。
+    """
+
+    _pending_events: list[tuple[str, dict]]
+
+    def _queue_event(self, event_type: str, data: dict) -> None:
+        self._pending_events.append((event_type, data))
+
+    @callback
+    def async_update_listeners(self) -> None:
+        super().async_update_listeners()  # type: ignore[misc]
+        pending, self._pending_events = self._pending_events, []
+        for event_type, data in pending:
+            self.hass.bus.async_fire(event_type, data)  # type: ignore[attr-defined]
+
+
+class JmaWarningCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, dict]]):
     """HAに1つの共有コーディネーター。VPWS50(全国)を1回取得し登録class20のみパース。"""
 
     def __init__(self, hass: HomeAssistant, session, scan_interval: int) -> None:
@@ -145,6 +166,7 @@ class JmaWarningCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             update_interval=timedelta(seconds=scan_interval),
             config_entry=None,
         )
+        self._pending_events: list[tuple[str, dict]] = []
         self._session = session
         self._areas: set[str] = set()
         self._area_names: dict[str, str] = {}
@@ -171,6 +193,7 @@ class JmaWarningCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             return await resp.text()
 
     async def _async_update_data(self) -> dict[str, dict]:
+        self._pending_events = []
         try:
             feed = await self._fetch_text(WARNING_FEED_URL)
             entries = [e for e in parse_feed(feed) if e["product"] == PRODUCT_SHUYAKU]
@@ -189,7 +212,7 @@ class JmaWarningCoordinator(DataUpdateCoordinator[dict[str, dict]]):
             # 古いフィードの写し。比べず、センサーにも前回の（新しい）結果を出す
             return {**data, **self._last}
         for ev in diff_warnings(self._last, data):
-            self.hass.bus.async_fire(
+            self._queue_event(
                 EVENT_WARNING,
                 {**ev, "area_name": self._area_names.get(ev["class20_code"], "")},
             )
@@ -197,7 +220,7 @@ class JmaWarningCoordinator(DataUpdateCoordinator[dict[str, dict]]):
         return data
 
 
-class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """防災情報XMLフィードから1地点ぶんの防災気象情報を取得する。"""
 
     def __init__(
@@ -215,6 +238,7 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN}_bosai_{class20_code}",
             update_interval=timedelta(seconds=scan_interval),
         )
+        self._pending_events: list[tuple[str, dict]] = []
         self._session = session
         self._office_code = office_code
         self._class20_code = class20_code
@@ -255,6 +279,7 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await resp.text()
 
     async def _async_update_data(self) -> dict[str, Any]:
+        self._pending_events = []
         try:
             feed = await self._fetch_text(BOSAI_FEED_URL)
             entries = relevant_entries(parse_feed(feed), self._office_code)
@@ -287,7 +312,7 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         data = {"tatsumaki": tatsumaki, "kirokuame": kirokuame}
         for ev in diff_info(self._last, data):
-            self.hass.bus.async_fire(
+            self._queue_event(
                 EVENT_INFO,
                 {**ev, "class20_code": self._class20_code, "area_name": self._area_name},
             )
@@ -295,7 +320,7 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return data
 
 
-class JmaForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class JmaForecastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """地点ごとの天気予報（短期・週間）と天気概況。新しい報で jma_weather_forecast を流す。"""
 
     def __init__(
@@ -313,6 +338,7 @@ class JmaForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN}_forecast_{class20_code}",
             update_interval=timedelta(seconds=FORECAST_SCAN_INTERVAL),
         )
+        self._pending_events: list[tuple[str, dict]] = []
         self._session = session
         self._office_code = office_code
         self._fetch_office = FORECAST_OFFICE_ALIAS.get(office_code, office_code)
@@ -335,6 +361,7 @@ class JmaForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await resp.json(content_type=None)
 
     async def _async_update_data(self) -> dict[str, Any]:
+        self._pending_events = []
         try:
             if self._areas is None:
                 fa = await async_get_table(self.hass, FORECAST_AREA_URL, self._fetch_json)
@@ -361,14 +388,14 @@ class JmaForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
         fc, fc_new, fc_prev = self._take("forecast", fc)
         if fc_new:
-            self.hass.bus.async_fire(EVENT_FORECAST, {
+            self._queue_event(EVENT_FORECAST, {
                 **base, "kind": "forecast", "report_datetime": fc["report_datetime"],
                 "days": fc["days"], "pop_slots": fc["pop_slots"],
                 "changes": diff_days(fc_prev["days"], fc["days"], self._now().date()),
             })
         ov, ov_new, _ = self._take("overview", ov)
         if ov_new:
-            self.hass.bus.async_fire(EVENT_FORECAST, {
+            self._queue_event(EVENT_FORECAST, {
                 **base, "kind": "overview", "report_datetime": ov["report_datetime"],
                 "headline": ov["headline"], "text": ov["text"],
             })
@@ -391,7 +418,7 @@ class JmaForecastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 _TIME_ELEMENT = {"maxTemp": "temp", "minTemp": "temp", "gust": "wind"}
 
 
-class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class JmaAmedasCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """地点ごとのアメダスの最新の観測。雨の降り出し・やみで jma_weather_amedas を流す。"""
 
     def __init__(
@@ -410,6 +437,7 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN}_amedas_{class20_code}",
             update_interval=timedelta(seconds=AMEDAS_SCAN_INTERVAL),
         )
+        self._pending_events: list[tuple[str, dict]] = []
         self._session = session
         self._office_code = office_code
         self._class10_code = class10_code
@@ -444,6 +472,7 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await resp.text()
 
     async def _async_update_data(self) -> dict[str, Any]:
+        self._pending_events = []
         try:
             return await self._update()
         except Exception as err:  # noqa: BLE001
@@ -572,7 +601,7 @@ class JmaAmedasCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             prev = None
         state, kind = rain_step(prev, p10, p1h)
         if kind and not self._failed:
-            self.hass.bus.async_fire(EVENT_AMEDAS, {
+            self._queue_event(EVENT_AMEDAS, {
                 "class20_code": self._class20_code,
                 "area_name": self._area_name,
                 "kind": kind,
@@ -608,7 +637,7 @@ def _read_pixel(png: bytes, px: int, py: int) -> tuple[int, int, int, int]:
         return im.convert("RGBA").getpixel((px, py))
 
 
-class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class JmaNowcastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """地点ごとのナウキャスト（雨・雷・竜巻）。新しい予測で jma_weather_nowcast を流す。"""
 
     def __init__(
@@ -629,6 +658,7 @@ class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN}_nowcast_{class20_code}",
             update_interval=timedelta(seconds=NOWCAST_SCAN_INTERVAL),
         )
+        self._pending_events: list[tuple[str, dict]] = []
         self._session = session
         self._office_code = office_code
         self._class10_code = class10_code
@@ -662,6 +692,7 @@ class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await resp.read()
 
     async def _async_update_data(self) -> dict[str, Any]:
+        self._pending_events = []
         try:
             data = await self._update()
         except Exception as err:  # noqa: BLE001
@@ -788,7 +819,7 @@ class JmaNowcastCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return {"location_source": self._source, **self._prev}
 
     def _fire(self, kind: str, basetime: dt.datetime, extra: dict) -> None:
-        self.hass.bus.async_fire(EVENT_NOWCAST, {
+        self._queue_event(EVENT_NOWCAST, {
             "class20_code": self._class20_code,
             "area_name": self._area_name,
             "kind": kind,
@@ -850,7 +881,7 @@ def _label(element: str, level: int | None) -> str | None:
     return (RIVER_LABELS if element == "river" else KIKIKURU_LABELS).get(level, str(level))
 
 
-class JmaKikikuruCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class JmaKikikuruCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """地点ごとのキキクル（土砂・浸水・洪水）と指定河川洪水予報。段階の変化で jma_weather_kikikuru を流す。"""
 
     def __init__(
@@ -868,6 +899,7 @@ class JmaKikikuruCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN}_kikikuru_{class20_code}",
             update_interval=timedelta(seconds=KIKIKURU_SCAN_INTERVAL),
         )
+        self._pending_events: list[tuple[str, dict]] = []
         self._session = session
         self._class20_code = class20_code
         self._area_name = area_name
@@ -902,6 +934,7 @@ class JmaKikikuruCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await resp.read()
 
     async def _async_update_data(self) -> dict[str, Any]:
+        self._pending_events = []
         try:
             data = await self._update()
         except Exception as err:  # noqa: BLE001
@@ -1019,10 +1052,10 @@ class JmaKikikuruCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         }
         if element == "river":
             data["areas"] = list(self._result["river"]["areas"])
-        self.hass.bus.async_fire(EVENT_KIKIKURU, data)
+        self._queue_event(EVENT_KIKIKURU, data)
 
 
-class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class JmaTextCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """地点ごとの文章の気象情報（府県・地方の気象解説情報、府県気象防災速報、潮位）。新しい報で jma_weather_text を流す。"""
 
     def __init__(
@@ -1040,6 +1073,7 @@ class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN}_text_{class20_code}",
             update_interval=timedelta(seconds=TEXT_SCAN_INTERVAL),
         )
+        self._pending_events: list[tuple[str, dict]] = []
         self._session = session
         self._office_code = office_code
         self._class10_code = class10_code
@@ -1068,6 +1102,7 @@ class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await resp.text()
 
     async def _async_update_data(self) -> dict[str, Any]:
+        self._pending_events = []
         try:
             data = await self._update()
         except Exception as err:  # noqa: BLE001
@@ -1153,7 +1188,7 @@ class JmaTextCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             codes = {a.get("code") for a in row.get("areaTag") or []}
             codes |= {c.get("class10Code") for c in row.get("senjouChokuzen") or []}
             payload["targets_location"] = self._class10_code in codes
-        self.hass.bus.async_fire(EVENT_TEXT, payload)
+        self._queue_event(EVENT_TEXT, payload)
 
 
 def _feed_time(s: str) -> dt.datetime | None:
@@ -1178,7 +1213,7 @@ async def _feed_entries(hass: HomeAssistant, url: str, fetch_text, ttl: float) -
     return await hass.async_add_executor_job(parse_feed, feed)
 
 
-class JmaTyphoonCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """地点ごとの台風（暴風域に入る確率・最も近い台風・暴風域）。変化で jma_weather_typhoon を流す。"""
 
     def __init__(
@@ -1196,6 +1231,7 @@ class JmaTyphoonCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN}_typhoon_{class20_code}",
             update_interval=timedelta(seconds=TYPHOON_SCAN_INTERVAL),
         )
+        self._pending_events: list[tuple[str, dict]] = []
         self._session = session
         self._class10_code = class10_code
         self._class20_code = class20_code
@@ -1225,6 +1261,7 @@ class JmaTyphoonCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await resp.text()
 
     async def _async_update_data(self) -> dict[str, Any]:
+        self._pending_events = []
         try:
             data = await self._update()
         except Exception as err:  # noqa: BLE001
@@ -1360,7 +1397,7 @@ class JmaTyphoonCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "distance_km": tc.get("distance_km"),
             **extra,
         }
-        self.hass.bus.async_fire(EVENT_TYPHOON, payload)
+        self._queue_event(EVENT_TYPHOON, payload)
 
 
 _VOLCANO_PARSERS = {
@@ -1369,7 +1406,7 @@ _VOLCANO_PARSERS = {
 }
 
 
-class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """地点ごとの火山（噴火警戒レベル・降灰）。噴火警報・噴火速報・降灰で jma_weather_volcano を流す。"""
 
     def __init__(
@@ -1387,6 +1424,7 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN}_volcano_{class20_code}",
             update_interval=timedelta(seconds=VOLCANO_SCAN_INTERVAL),
         )
+        self._pending_events: list[tuple[str, dict]] = []
         self._session = session
         self._class20_code = class20_code
         self._area_name = area_name
@@ -1413,6 +1451,7 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return await resp.text()
 
     async def _async_update_data(self) -> dict[str, Any]:
+        self._pending_events = []
         try:
             data = await self._update()
         except Exception as err:  # noqa: BLE001
@@ -1557,13 +1596,13 @@ class JmaVolcanoCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             "headline": r.get("headline", ""),
             **extra,
         }
-        self.hass.bus.async_fire(EVENT_VOLCANO, payload)
+        self._queue_event(EVENT_VOLCANO, payload)
 
 
 _VXKO = re.compile(r"^VXKO\d\d$")
 
 
-class JmaKozuiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
+class JmaKozuiCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """地点ごとの指定河川洪水予報（VXKO）。府県で受けるか、選んだ川だけ受ける。新しい電文で jma_weather_kozui を流す。"""
 
     def __init__(
@@ -1581,6 +1620,7 @@ class JmaKozuiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             name=f"{DOMAIN}_kozui_{class20_code}",
             update_interval=timedelta(seconds=KOZUI_SCAN_INTERVAL),
         )
+        self._pending_events: list[tuple[str, dict]] = []
         self._session = session
         self._office_code = office_code
         self._class20_code = class20_code
@@ -1612,6 +1652,7 @@ class JmaKozuiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         return await async_get_fresh(self.hass, url + "#entries", fetch, self._ttl)
 
     async def _async_update_data(self) -> dict[str, Any]:
+        self._pending_events = []
         try:
             data = await self._update()
         except Exception as err:  # noqa: BLE001
@@ -1723,7 +1764,7 @@ class JmaKozuiCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
     def _fire(self, r: dict, level: int, previous: int) -> None:
         direction = "up" if level > previous else "down" if level < previous else "same"
-        self.hass.bus.async_fire(EVENT_KOZUI, {
+        self._queue_event(EVENT_KOZUI, {
             "class20_code": self._class20_code,
             "area_name": self._area_name,
             "river_code": r["river_code"],

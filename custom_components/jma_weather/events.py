@@ -101,7 +101,7 @@ def merge_info_last(prev: dict[str, Any] | None, curr: dict[str, Any]) -> dict[s
 
 
 def diff_info(prev: dict[str, Any] | None, curr: dict[str, Any]) -> list[dict[str, Any]]:
-    """防災情報（土砂・竜巻・記録的短時間大雨）の新しい報を返す。prev が None なら空。
+    """防災情報（竜巻・記録的短時間大雨）の新しい報を返す。prev が None なら空。
 
     prev は merge_info_last で作った記録。前回より古い報では流さない。
     """

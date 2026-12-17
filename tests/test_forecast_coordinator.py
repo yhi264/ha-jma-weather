@@ -44,7 +44,9 @@ async def run(coord, fc=F130, ov=OV, calls=None):
         return fc
 
     with patch.object(coord, "_fetch_json", side_effect=fetch):
-        return await coord._async_update_data()
+        data = await coord._async_update_data()
+        coord.async_set_updated_data(data)
+        return data
 
 
 def newer(fc, rdt="2026-12-10T05:00:00+09:00", code10=None):

@@ -37,6 +37,7 @@ async def test_bosai_coordinator_builds_states(hass):
     with patch.object(coord, "_fetch_text", side_effect=fake_get_text), \
          patch.object(coord, "_now", return_value=fixed_now):
         data = await coord._async_update_data()
+        coord.async_set_updated_data(data)
 
     assert "doshakei" not in data
     assert data["tatsumaki"]["active"] is True
@@ -151,15 +152,18 @@ async def test_tatsumaki_regional_hold_until_valid(hass):
          patch.object(coord, "_now", side_effect=lambda: state["now"]):
         coord._last = {}  # 2 回目以降と同じ扱い（最初の取得ではイベントを流さない）
         d1 = await coord._async_update_data()
+        coord.async_set_updated_data(d1)
         assert d1["tatsumaki"]["active"] is True
 
         state.update(body=other, now=dt.datetime(2026, 12, 13, 22, 5, tzinfo=_JST))
         d2 = await coord._async_update_data()
+        coord.async_set_updated_data(d2)
         assert d2["tatsumaki"]["active"] is True  # 21:36 の報が 22:50 まで有効
         assert d2["tatsumaki"]["report_datetime"] == "2026-12-13T21:36:00+09:00"
 
         state["now"] = dt.datetime(2026, 12, 13, 22, 55, tzinfo=_JST)
         d3 = await coord._async_update_data()
+        coord.async_set_updated_data(d3)
         assert d3["tatsumaki"]["active"] is False  # 期限切れ。別の地域の報（23:10 まで）では on にしない
         await hass.async_block_till_done()
 
@@ -168,3 +172,33 @@ async def test_tatsumaki_regional_hold_until_valid(hass):
 
 
 _JST = dt.timezone(dt.timedelta(hours=9))
+
+
+async def test_tatsumaki_other_region_no_hold_silent(hass):
+    """別の地方の竜巻情報だけのとき、保持も報告日時もイベントも出さない（A1）。"""
+    from pytest_homeassistant.common import async_capture_events
+
+    feed = _text("extra_min.xml")
+
+    async def fake_get_text(url: str) -> str:
+        if url.endswith("extra.xml"):
+            return feed
+        if "_VPHW50_" in url:
+            return _text("tatsumaki_tanegashima.xml")
+        return _text("fuken_kiroku.xml")
+
+    events = async_capture_events(hass, "jma_weather_info")
+    coord = JmaBosaiFeedCoordinator(
+        hass, session=None, office_code="400000", class20_code="4621400",
+        scan_interval=300,
+    )
+    coord._last = {}
+    fixed_now = dt.datetime(2026, 6, 7, 12, 40, tzinfo=dt.timezone(dt.timedelta(hours=9)))
+    with patch.object(coord, "_fetch_text", side_effect=fake_get_text), \
+         patch.object(coord, "_now", return_value=fixed_now):
+        d = await coord._async_update_data()
+    await hass.async_block_till_done()
+    assert d["tatsumaki"]["active"] is False
+    assert d["tatsumaki"]["report_datetime"] == ""
+    # 記録的短時間大雨の分は別。竜巻のイベントだけが無いことを見る
+    assert [e for e in events if e.data["kind"] == "tatsumaki"] == []
