@@ -5,6 +5,7 @@ import pathlib
 
 from custom_components.jma_weather.volcano_parse import (
     ash_heavy,
+    ash_rank,
     levels_for,
     parse_ash,
     parse_vfvo50,
@@ -181,3 +182,30 @@ def test_watched_volcanoes():
     assert [(v["code"], v["relation"]) for v in w] == [("503", "target"), ("312", "selected")]
     assert w[1]["level"] is None
     assert watched_volcanoes([], {}, TAKETA, 60) == []
+
+
+def test_ash_rank_cross_table():
+    """旧（70〜73）と新（30〜37）の降灰の量の表を一つの順位で比べる（K-5）。"""
+    assert ash_rank("71") < ash_rank("35")
+    assert ash_rank("72") == ash_rank("32")
+    assert ash_rank("70") == ash_rank("30") == 0
+    assert ash_rank("73") == ash_rank("33")
+    assert ash_rank("37") > ash_rank("36") > ash_rank("35") > ash_rank("34") > ash_rank("33")
+    assert ash_rank("75") == -1 and ash_rank("") == -1
+
+
+def test_vfvo50_sea_flag():
+    assert parse_vfvo50(_read("vfvo50.xml"))["sea"] is False
+    # synthetic: surrounding-sea warning (Kind 36, city item code 03)
+    text = _read("vfvo50.xml").replace("<Code>15</Code>", "<Code>36</Code>").replace(
+        "<Code>01</Code>", "<Code>03</Code>")
+    assert parse_vfvo50(text)["sea"] is True
+
+
+def test_vfvo70_duplicate_city_keeps_strongest():
+    base = parse_vfvo70(_read("vfvo70.xml"))
+    assert base["by_city"]["4621400"]["code"] == "02"
+    assert base["by_city"]["4621400"]["last_code"] == "02"  # from LastKind
+    # synthetic: the city 4621400 appears again, later, with the weaker code 01
+    text = _read("vfvo70.xml").replace("<Code>4646800</Code>", "<Code>4621400</Code>")
+    assert parse_vfvo70(text)["by_city"]["4621400"]["code"] == "02"

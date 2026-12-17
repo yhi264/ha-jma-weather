@@ -105,6 +105,7 @@ from .typhoon_parse import (
 )
 from .volcano_parse import (
     ash_heavy,
+    ash_rank,
     levels_for,
     parse_ash,
     parse_vfvo50,
@@ -1555,6 +1556,7 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         self._queue_event(EVENT_TYPHOON, payload)
 
 
+_VOLCANO_REPORT_RE = re.compile(r"_VFVO(50|53|54|55|56|70)_")  # file names this coordinator owns in bad_reports
 _VOLCANO_PARSERS = {
     "VFVO50": parse_vfvo50, "VFVO53": parse_ash, "VFVO54": parse_ash, "VFVO55": parse_ash,
     "VFVO56": parse_vfvo56, "VFVO70": parse_vfvo70,
@@ -1593,6 +1595,7 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         self._seen: set[str] = set()
         self._eruptions: set[str] = set()  # EventIDs of eruption flashes fired here
         self._list_warned = False
+        self._fetch_failures = FailureLog(_LOGGER, warn_after=3, give_up_after=None)
 
     def _now(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
@@ -1619,11 +1622,29 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         return data
 
     async def _parsed(self, url: str, parse) -> dict | None:
-        try:
-            return await _shared_report(self.hass, url, self._fetch_text, parse)
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("volcano report %s failed: %s", url.rsplit("/", 1)[-1], type(err).__name__)
+        """報の本文を解析して地点の間で共有する。失敗はその報だけ飛ばす。
+
+        解析の失敗は永続とみなし、2 回で bad_reports に入れて取らない。取得の失敗は次の回に取り直し、3 回続けば警告する。
+        """
+        if is_bad_report(self.hass, url):
             return None
+        name = url.rsplit("/", 1)[-1]
+        try:
+            v = await _shared_report(self.hass, url, self._fetch_text, parse)
+        except (*FETCH_ERRORS, *FETCH_LIKE_ERRORS) as err:
+            _LOGGER.debug("volcano report %s failed: %s", name, type(err).__name__)
+            self._fetch_failures.failed(url, name)
+            return None
+        except PARSE_ERRORS as err:
+            _LOGGER.debug("volcano report %s unparsable: %s", name, type(err).__name__)
+            note_parse_failure(self.hass, _LOGGER, url, name, self._now().timestamp())
+            return None
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("volcano report %s failed: %s", name, type(err).__name__)
+            return None
+        self._fetch_failures.ok(url)
+        note_parse_ok(self.hass, url)
+        return v
 
     async def _points(self) -> dict:
         try:
@@ -1641,7 +1662,11 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         now = self._now()
         oldest = now - timedelta(hours=VOLCANO_RECENT_H)
         entries = []
-        for e in await _feed_entries(self.hass, self._session, VOLCANO_FEED_URL, self._feed_ttl, self._fetch_text):
+        feed = await _feed_entries(self.hass, self._session, VOLCANO_FEED_URL, self._feed_ttl, self._fetch_text)
+        live = {e["url"] for e in feed}
+        self._fetch_failures.prune(live)
+        prune_bad_reports(self.hass, live, _VOLCANO_REPORT_RE)
+        for e in feed:
             if e["product"] not in VOLCANO_PRODUCTS:
                 continue
             t = _feed_time(e["updated"])
@@ -1677,11 +1702,14 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
             if product in ("VFVO53", "VFVO54", "VFVO55"):
                 # a newer flash/detailed forecast for the same volcano replaces the older one
                 key = (r["volcano_code"], "定時" if r["kind"] == "定時" else "flash")
-                if key not in ash_reports or r["report_datetime"] > ash_reports[key]["report_datetime"]:
-                    ash_reports[key] = r
+                # same ReportDateTime (a correction): the later Atom updated wins
+                stamp = (r["report_datetime"], e["updated"])
+                if key not in ash_reports or stamp > ash_reports[key][0]:
+                    ash_reports[key] = (stamp, r)
             elif product == "VFVO70" and city in r["by_city"]:
-                if warn70 is None or r["report_datetime"] > warn70["report_datetime"]:
-                    warn70 = {**r["by_city"][city], "report_datetime": r["report_datetime"]}
+                stamp = (r["report_datetime"], e["updated"])
+                if warn70 is None or stamp > warn70["stamp"]:
+                    warn70 = {**r["by_city"][city], "report_datetime": r["report_datetime"], "stamp": stamp}
             if e["url"] in self._seen:
                 continue
             self._seen.add(e["url"])
@@ -1692,17 +1720,17 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
 
         heavy: dict | None = None
         amount: dict | None = None
-        for r in ash_reports.values():
+        for _stamp, r in ash_reports.values():
             c = r["by_city"].get(city)
             if not c:
                 continue
             cand = {"amount": c["name"], "code": c["code"], "volcano": r["volcano"],
                     "until": c["until"], "source": "forecast"}
-            if c["until"] is not None and c["until"] > now and (amount is None or int(c["code"]) > int(amount["code"])):
+            if c["until"] is not None and c["until"] > now and (amount is None or ash_rank(c["code"]) > ash_rank(amount["code"])):
                 amount = cand
             hf, hu = c.get("heavy_from"), c.get("heavy_until")
             if hu is not None and hu > now and (hf is None or hf <= now):
-                if heavy is None or int(c["code"]) > int(heavy["code"]):
+                if heavy is None or ash_rank(c["code"]) > ash_rank(heavy["code"]):
                     heavy = {**cand, "until": hu}
 
         ash = None
@@ -1723,6 +1751,8 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
     def _maybe_fire(self, product: str, r: dict, near) -> None:
         city = self._class20_code
         if product == "VFVO50":
+            if r["sea"]:
+                return  # surrounding-sea warning: not a warning for any town
             if city in r["cities"] or near(r["volcano_code"]):
                 self._fire("warning", r, level=r["level"], last_level=r["last_level"], condition=r["condition"])
         elif product == "VFVO56":

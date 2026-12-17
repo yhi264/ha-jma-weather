@@ -1,11 +1,14 @@
 """火山のコーディネーター（JmaVolcanoCoordinator）の試験。一覧は 12/10 の実物、報は気象庁の見本。"""
+import datetime as dt
+import logging
+
 from homeassistant.config_entries import ConfigEntryState
 from pytest_homeassistant.common import async_capture_events
 
 from custom_components.jma_weather.const import EVENT_VOLCANO
 from custom_components.jma_weather.coordinator import JmaVolcanoCoordinator
 
-from volcano_fake import NOW, VolcanoFake
+from volcano_fake import JST, NOW, VolcanoFake, read
 
 KAGOSHIMA = (31.560, 130.558)   # 鹿児島市役所（桜島の対象市町村 4620100）
 TAKETA = (32.974, 131.398)      # 竹田市役所（阿蘇山から約 30 km、対象ではない）
@@ -217,3 +220,76 @@ async def test_newer_flash_supersedes_older(hass):
     await _run(hass, c)
     assert c.data["ashfall"] is False
     assert c.data["ash"]["amount"] == "少量の降灰"
+
+
+async def test_sea_area_warning_no_event(hass):
+    events = async_capture_events(hass, EVENT_VOLCANO)
+    fake = VolcanoFake()
+    c = _coord(hass, fake, "1438200", OITA)
+    await _run(hass, c)
+    # synthetic: surrounding-sea warning (Kind 36, city item code 03)
+    text = read("vfvo50.xml").replace("<Code>15</Code>", "<Code>36</Code>").replace(
+        "<Code>01</Code>", "<Code>03</Code>")
+    fake.add("VFVO50", "", text=text)
+    await _run(hass, c)
+    await _run(hass, c)
+    assert events == []
+
+
+async def test_amount_mixed_formats(hass):
+    """旧形式（70〜73）と新形式（30〜37）が同じ市町村に来たら、数字ではなく強さで比べる（K-5）。"""
+    # synthetic: the old sample moved to the new sample's hour so both forecasts overlap
+    old = read("vfvo54_old.xml").replace("2021-05-14T12:", "2025-08-28T04:").replace(
+        "2021-05-14T13:", "2025-08-28T05:")
+    # heavy site: old 72 (rank 2) against new 35 (rank 5), both in effect at 05:00
+    when = dt.datetime(2025, 8, 28, 5, 0, tzinfo=JST)
+    fake = VolcanoFake()
+    fake.add("VFVO54", "", when=when, text=old)
+    fake.add("VFVO55", "", when=when, text=read("vfvo55_new.xml").replace("<Code>31</Code>", "<Code>35</Code>"))
+    c = _coord(hass, fake, "4620100", KAGOSHIMA, now=when)
+    await _run(hass, c)
+    assert c.data["ashfall"] is True
+    assert c.data["ash"]["volcano"].startswith("霧島山")
+    # amount site: old 71 (rank 1, not heavy) against new 34 (rank 4, not yet started at 04:40)
+    when = dt.datetime(2025, 8, 28, 4, 40, tzinfo=JST)
+    fake = VolcanoFake()
+    fake.n = 100  # other URLs, the bodies of the first case stay shared in hass
+    fake.add("VFVO54", "", when=when, text=old.replace("<Code>72</Code>", "<Code>71</Code>"))
+    fake.add("VFVO55", "", when=when, text=read("vfvo55_new.xml").replace("<Code>31</Code>", "<Code>34</Code>"))
+    c = _coord(hass, fake, "4620100", KAGOSHIMA, now=when)
+    await _run(hass, c)
+    assert c.data["ashfall"] is False
+    assert c.data["ash"]["volcano"].startswith("霧島山")
+
+
+async def test_ash_correction_same_time(hass):
+    """同じ発表時刻の訂正は、Atom の updated が新しい方が勝つ（並びには依らない）。"""
+    fake = VolcanoFake()
+    weak = read("vfvo54_old.xml").replace("<Code>72</Code>", "<Code>71</Code>").replace(
+        "やや多量の降灰", "少量の降灰")  # synthetic: corrected down to the weaker amount
+    fake.add("VFVO54", "vfvo54_old.xml", when=NOW - dt.timedelta(minutes=5))
+    fake.add("VFVO54", "", when=NOW, text=weak)
+    c = _coord(hass, fake, "4620100", KAGOSHIMA)
+    await _run(hass, c)
+    assert c.data["ash"]["amount"] == "少量の降灰"
+    assert c.data["ashfall"] is False
+
+
+async def test_bad_volcano_report_warned_once(hass, caplog):
+    fake = VolcanoFake()
+    u = fake.add("VFVO54", "", text="<not xml")
+    now = {"now": NOW}
+    c = _coord(hass, fake, "4620100", KAGOSHIMA)
+    c._now = lambda: now["now"]
+    with caplog.at_level(logging.WARNING):
+        for _ in range(3):
+            await _run(hass, c)
+            now["now"] += dt.timedelta(minutes=10)
+    warns = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warns) == 1 and u.rsplit("/", 1)[-1] in warns[0].getMessage()
+    assert "4620100" not in warns[0].getMessage()
+    assert fake.calls.count(u) <= 2
+    assert u in hass.data["jma_weather"]["bad_reports"]
+    fake.items.clear()  # leaves the feed -> pruned
+    await _run(hass, c)
+    assert u not in hass.data["jma_weather"]["bad_reports"]

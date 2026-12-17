@@ -14,6 +14,9 @@ LatLon = tuple[float, float]
 _ASH_CODES = {"70", "71", "72", "73", "30", "31", "32", "33", "34", "35", "36", "37"}
 _ASH_HEAVY = {"72", "73", "32", "33", "34", "35", "36", "37"}
 _VOLCANO_ACTIVE = {"01", "02", "03"}
+# one rank for the old (70-73) and new (30-37) ash amount code tables (decision K-5); unknown codes are -1
+_ASH_RANK = {"30": 0, "70": 0, "31": 1, "71": 1, "32": 2, "72": 2, "33": 3, "73": 3,
+             "34": 4, "35": 5, "36": 6, "37": 7}
 
 
 def _local(tag: str) -> str:
@@ -153,7 +156,7 @@ def parse_vfvo50(xml_text: str) -> dict[str, Any]:
     """噴火警報・予報。"""
     root = ET.fromstring(xml_text)
     out: dict[str, Any] = {**_head(root), "volcano": "", "volcano_code": "", "level": None,
-                           "last_level": None, "condition": "", "cities": set()}
+                           "last_level": None, "condition": "", "cities": set(), "sea": False}
     out["volcano"], out["volcano_code"] = _volcano(root, "噴火警報・予報")
     for info in _body_infos(root, "噴火警報・予報（対象火山）"):
         item = _child(info, "Item")
@@ -161,9 +164,12 @@ def parse_vfvo50(xml_text: str) -> dict[str, Any]:
         out["level"] = _level_of(_ctext(kind, "Code"))
         out["last_level"] = _level_of(_ctext(last, "Code"))
         out["condition"] = _ctext(kind, "Condition")
+        out["sea"] = _ctext(kind, "Code").startswith("3")  # surrounding-sea warning (same rule as levels_for)
         break
     for info in _body_infos(root, "噴火警報・予報（対象市町村等）"):
         out["cities"] |= {c for c in _area_codes(info) if len(c) == 7}
+        if any(_ctext(_child(i, "Kind"), "Code") == "03" for i in info if _local(i.tag) == "Item"):
+            out["sea"] = True
     return out
 
 
@@ -184,6 +190,11 @@ def parse_vfvo56(xml_text: str) -> dict[str, Any]:
         if len(parts) >= 2 and parts[0] == "火山名":
             out["volcano"] = parts[1]
     return out
+
+
+def ash_rank(code: str) -> int:
+    """降灰の量のコードの強さ。旧（70〜73）と新（30〜37）の表をまたいで比べられる。表に無いコードは -1。"""
+    return _ASH_RANK.get(code, -1)
 
 
 def ash_heavy(code: str) -> bool:
@@ -219,7 +230,7 @@ def parse_ash(xml_text: str) -> dict[str, Any]:
             for city in _area_codes(item):
                 cur = by_city.setdefault(city, {"code": code, "name": name, "until": end,
                                                 "heavy_from": None, "heavy_until": None})
-                if int(code) > int(cur["code"]):
+                if ash_rank(code) > ash_rank(cur["code"]):
                     cur["code"], cur["name"] = code, name
                 if end is not None and (cur["until"] is None or end > cur["until"]):
                     cur["until"] = end
@@ -229,6 +240,11 @@ def parse_ash(xml_text: str) -> dict[str, Any]:
                     if end is not None and (cur["heavy_until"] is None or end > cur["heavy_until"]):
                         cur["heavy_until"] = end
     return {**head, "volcano": volcano, "volcano_code": vcode, "kind": kind, "by_city": by_city}
+
+
+def _vrank(code: str) -> int:
+    """VFVO70 のコードの強さ（00 < 01 < 02 < 03。読めなければ -1）。"""
+    return int(code) if code.isdigit() else -1
 
 
 def parse_vfvo70(xml_text: str) -> dict[str, Any]:
@@ -242,8 +258,12 @@ def parse_vfvo70(xml_text: str) -> dict[str, Any]:
             k = _child(item, "Kind")
             code, name, cond = _ctext(k, "Code"), _ctext(k, "Name"), _ctext(k, "Condition")
             active = code in _VOLCANO_ACTIVE and cond != "解除"
+            last_code = _ctext(_child(item, "LastKind"), "Code")
             for city in _area_codes(item):
-                by_city[city] = {"code": code, "name": name, "active": active}
+                prev = by_city.get(city)
+                # a city listed twice in one bulletin keeps the strongest code (the bulletin is the city's full state)
+                if prev is None or _vrank(code) > _vrank(prev["code"]):
+                    by_city[city] = {"code": code, "name": name, "active": active, "last_code": last_code}
     return {**_head(root), "volcano": "", "by_city": by_city}
 
 
