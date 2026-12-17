@@ -220,3 +220,24 @@ async def test_overview_first_failure_then_success_silent(hass):
     await run(c)  # 概況が初めて取れた回は「最初の取得」なので流さない
     await hass.async_block_till_done()
     assert events == []
+
+
+async def test_no_false_temp_max_change_at_17(hass):
+    # 11 時の報 -> 17 時の報（今日の最高気温が落ちる）。偽の temp_max 変化を流さない
+    events = async_capture_events(hass, EV)
+    c = make(hass)
+    c._now = lambda: dt.datetime(2026, 12, 9, 17, 30, tzinfo=JST)
+    f11 = copy.deepcopy(F130)
+    f11[0]["reportDatetime"] = "2026-12-09T11:00:00+09:00"
+    ts2 = f11[0]["timeSeries"][2]
+    ts2["timeDefines"] = ["2026-12-09T09:00:00+09:00"] + ts2["timeDefines"]
+    for a in ts2["areas"]:
+        a["temps"] = ["12.0"] + a["temps"]
+    first = await run(c, fc=f11)
+    assert first["forecast"]["days"][0]["temp_max"] == 12.0
+    data = await run(c)
+    await hass.async_block_till_done()
+    assert len(events) == 1
+    assert not [x for x in events[0].data["changes"]
+                if x["date"] == "2026-12-09" and x["field"] == "temp_max"]
+    assert data["forecast"]["days"][0]["temp_max"] == 12.0

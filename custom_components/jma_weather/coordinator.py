@@ -8,7 +8,8 @@ from datetime import timedelta
 from typing import Any
 
 import aiohttp
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
+from homeassistant.helpers.event import async_track_utc_time_change
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .amedas_parse import (
@@ -111,7 +112,7 @@ from .volcano_parse import (
 )
 from .events import diff_info, diff_warnings, is_older, merge_info_last
 from .forecast_events import diff_days
-from .forecast_parse import parse_forecast, parse_overview, resolve_areas
+from .forecast_parse import carry_over, parse_forecast, parse_overview, resolve_areas
 from .kikikuru_parse import (
     RISK_COLORS,
     alert_level,
@@ -378,6 +379,18 @@ class JmaForecastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str,
             resp.raise_for_status()
             return await resp.json(content_type=None)
 
+    @callback
+    def async_start_ticks(self) -> CALLBACK_TYPE:
+        """JST 0・6・12・18 時に取得せず表示だけ更新する（今日の日と今の枠の切り替わり）。"""
+        return async_track_utc_time_change(
+            self.hass, self._tick, hour=[3, 9, 15, 21], minute=0, second=1
+        )
+
+    @callback
+    def _tick(self, _now: dt.datetime) -> None:
+        if self.data:
+            self.async_update_listeners()
+
     async def _async_update_data(self) -> dict[str, Any]:
         self._pending_events = []
         try:
@@ -404,6 +417,7 @@ class JmaForecastCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str,
             "class20_code": self._class20_code,
             "area_name": self._area_name,
         }
+        fc = carry_over(self._last["forecast"], fc, self._now().date())
         fc, fc_new, fc_prev = self._take("forecast", fc)
         if fc_new:
             self._queue_event(EVENT_FORECAST, {

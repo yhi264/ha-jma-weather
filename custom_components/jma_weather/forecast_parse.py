@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import copy
 from typing import Any
 
 _SLOT = dt.timedelta(hours=6)
@@ -238,3 +239,29 @@ def pop_now(pop_slots: list, now: dt.datetime) -> int | None:
         if start <= now < start + _SLOT:
             return s["pop"]
     return None
+
+
+def carry_over(prev: dict | None, cur: dict, today: dt.date) -> dict:
+    """新しい報 cur に、直前の報 prev の今の枠と今日の最高気温を引き継いだ写しを返す。
+
+    17 時の報などは、最初の降水確率の枠が始まるまで今の枠が無く、今日の最高気温も落ちる。
+    引き継ぐのは pop_slots の先頭 1 枠（pop_max は変えない）と、今日の temp_max だけ。
+    """
+    out = copy.deepcopy(cur)
+    if prev is None:
+        return out
+    slots = out["pop_slots"]
+    if slots:
+        first = dt.datetime.fromisoformat(slots[0]["start"])
+        for s in reversed(prev.get("pop_slots", [])):
+            start = dt.datetime.fromisoformat(s["start"])
+            if start < first <= start + _SLOT:
+                slots.insert(0, dict(s))
+                break
+    key = today.isoformat()
+    day = next((d for d in out["days"] if d["date"] == key), None)
+    if day is not None and day["temp_max"] is None:
+        old = next((d for d in prev.get("days", []) if d["date"] == key), None)
+        if old is not None and old["temp_max"] is not None:
+            day["temp_max"] = old["temp_max"]
+    return out

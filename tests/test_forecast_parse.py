@@ -1,4 +1,5 @@
 """forecast_parse の試験（材料は 2026-12-09 17 時の実物）。"""
+import copy
 import datetime as dt
 import json
 import pathlib
@@ -6,6 +7,7 @@ import pathlib
 import pytest
 
 from custom_components.jma_weather.forecast_parse import (
+    carry_over,
     day_for,
     parse_forecast,
     parse_overview,
@@ -156,3 +158,43 @@ def test_pop_source_tracked():
 def test_week_days_have_approx_text():
     d = _tokyo()
     assert _day(d, "2026-12-13")["weather_text"] == "曇時々晴"  # 201
+
+
+def _report_11():
+    """F130 から、11 時の報（今の枠 12:00 と、今日の最高気温 09:00 = 12.0 がある）を手で作る。"""
+    f = copy.deepcopy(F130)
+    f[0]["reportDatetime"] = "2026-12-09T11:00:00+09:00"
+    ts1 = f[0]["timeSeries"][1]
+    ts1["timeDefines"] = ["2026-12-09T12:00:00+09:00", "2026-12-09T18:00:00+09:00"] + ts1["timeDefines"][1:]
+    a1 = ts1["areas"][0]
+    a1["pops"] = ["30", "40"] + a1["pops"][1:]
+    ts2 = f[0]["timeSeries"][2]
+    ts2["timeDefines"] = ["2026-12-09T09:00:00+09:00"] + ts2["timeDefines"]
+    for a in ts2["areas"]:
+        a["temps"] = ["12.0"] + a["temps"]
+    return parse_forecast(f, resolve_areas(FA, WA, "130000", "130010"))
+
+
+def test_carry_over_prev_slot():
+    prev, cur = _report_11(), _tokyo()
+    assert prev["pop_slots"][0]["start"] == "2026-12-09T12:00:00+09:00"
+    out = carry_over(prev, cur, dt.date(2026, 12, 9))
+    assert out["pop_slots"][0] == {"start": "2026-12-09T12:00:00+09:00", "pop": 30}
+    assert out["pop_slots"][1:] == cur["pop_slots"]
+    assert pop_now(out["pop_slots"], dt.datetime(2026, 12, 9, 17, 30, tzinfo=JST)) == 30
+    assert pop_now(cur["pop_slots"], dt.datetime(2026, 12, 9, 17, 30, tzinfo=JST)) is None
+    assert _day(out, "2026-12-09")["pop_max"] == _day(cur, "2026-12-09")["pop_max"]
+    assert carry_over(None, cur, dt.date(2026, 12, 9)) == cur
+
+
+def test_carry_over_temp_max_today():
+    prev, cur = _report_11(), _tokyo()
+    assert _day(prev, "2026-12-09")["temp_max"] == 12.0
+    assert _day(cur, "2026-12-09")["temp_max"] is None
+    out = carry_over(prev, cur, dt.date(2026, 12, 9))
+    assert _day(out, "2026-12-09")["temp_max"] == 12.0
+    assert _day(out, "2026-12-10") == _day(cur, "2026-12-10")
+    assert _day(cur, "2026-12-09")["temp_max"] is None  # cur は変えない
+    # 今日でない日の最高は引き継がない
+    out2 = carry_over(prev, cur, dt.date(2026, 12, 10))
+    assert _day(out2, "2026-12-09")["temp_max"] is None

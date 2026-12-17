@@ -1,7 +1,9 @@
 """予報のセンサーの試験。"""
 import datetime as dt
+from unittest.mock import patch
 
 from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import async_fire_time_changed
 
 JST = dt.timezone(dt.timedelta(hours=9))
 P = "sensor.jma_weather_1310100_fc_"
@@ -46,3 +48,26 @@ async def test_pop_now(hass, setup_forecast_entry):
     assert len(st.attributes["slots"]) == 5
     assert hass.states.get(P + "pop_today_max").state == "60"
     assert hass.states.get(P + "pop_tomorrow_max").state == "50"
+
+
+async def test_today_rolls_at_jst_midnight(hass, setup_forecast_entry, freezer):
+    freezer.move_to(dt.datetime(2026, 12, 9, 14, 59, 30, tzinfo=dt.timezone.utc))
+    entry = await setup_forecast_entry(dt.datetime(2026, 12, 9, 23, 59, 30, tzinfo=JST))
+    assert hass.states.get(P + "weather_today").state != "雨　時々　くもり"
+    calls = []
+    orig = type(entry.runtime_data.forecast)._fetch_json
+
+    async def spy(self, url):
+        calls.append(url)
+        return await orig(self, url)
+
+    new_now = dt.datetime(2026, 12, 10, 0, 0, 1, tzinfo=JST)
+    with patch("custom_components.jma_weather.coordinator.JmaForecastCoordinator._now",
+               lambda self: new_now), \
+         patch("custom_components.jma_weather.coordinator.JmaForecastCoordinator._fetch_json", spy):
+        fire = dt.datetime(2026, 12, 9, 15, 0, 1, tzinfo=dt.timezone.utc)
+        freezer.move_to(fire)
+        async_fire_time_changed(hass, fire)
+        await hass.async_block_till_done()
+    assert hass.states.get(P + "weather_today").state == "雨　時々　くもり"
+    assert calls == []

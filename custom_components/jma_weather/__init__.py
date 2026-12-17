@@ -90,6 +90,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     )
     if "forecast" in feats:
         await forecast.async_refresh()
+        entry.async_on_unload(forecast.async_start_ticks())
 
     # アメダス（地点ごと）。取得に失敗しても entry は止めない
     amedas = JmaAmedasCoordinator(
