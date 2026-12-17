@@ -21,6 +21,7 @@
 - 📍 複数地点対応（地点ごとに統合を追加）
 - 🔁 JMA の「警報なし」プレースホルダ仕様に頑健、取得失敗からは自動復帰
 - 🌐 依存は最小限（HA 同梱の HTTP クライアントと Pillow＋安全な XML パース用 `defusedxml`）
+- 🖼️ 独自のアイコン（0.11.3。`custom_components/jma_weather/brand/` に同梱。カスタム統合の brand 画像を読む版の Home Assistant で表示される）
 
 ## インストール
 

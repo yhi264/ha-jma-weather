@@ -21,6 +21,7 @@ It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and
 - 📍 Multiple locations (add the integration once per location)
 - 🔁 Robust against JMA's "no warning" placeholder quirk; auto-recovers from fetch failures
 - 🌐 Minimal dependencies — Home Assistant's built-in HTTP client and Pillow + `defusedxml` (safe XML parsing)
+- 🖼️ Own icon (0.11.3; in `custom_components/jma_weather/brand/`, shown by Home Assistant versions that read brand images from custom integrations)
 
 ## Installation
 
