@@ -127,3 +127,14 @@ def test_body_names_kanto_honcho_alias():
     area = {"offices": {"130000": {"officeName": "気象庁"}}}
     row = {"kind": "region", "jsonName": "20261205000000_0_VPCJ51_010300", "editorialOffice": "気象庁本庁"}
     assert body_names(row, area)[0] == "20261205000000_0_VPCJ51_130000"
+
+
+def test_senjo_cancelled_row():
+    # synthetic: no cancellation row exists in the real fixture
+    rows = select_rows(ROWS, "440000", "010900")
+    jst = dt.timezone(dt.timedelta(hours=9))
+    now = dt.datetime(2026, 12, 6, 10, 0, tzinfo=jst)
+    assert senjo_active(rows, "440030", now) is not None
+    src = next(r for r in rows if r["kind"] == "sokuho" and r["eventId"].endswith("_202612060728"))
+    cancel = {**src, "infoType": "取消", "jsonName": "cancel_synthetic"}
+    assert senjo_active([*rows, cancel], "440030", now) is None

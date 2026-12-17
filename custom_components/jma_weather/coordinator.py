@@ -53,6 +53,7 @@ from .const import (
     EVENT_NOWCAST,
     EVENT_KIKIKURU,
     EVENT_TEXT,
+    TEXT_BODY_MAX_TRIES,
     TEXT_BODY_URL,
     TEXT_INDEX_TTL,
     TEXT_INDEX_URL,
@@ -1139,6 +1140,9 @@ class JmaTextCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any
         self._seen: set[str] = set()
         self._suppressed: set[str] = set()  # appeared while events were suppressed
         self._bodies: dict[str, dict] = {}
+        self._gave_up: set[str] = set()  # bodies we stopped trying to fetch
+        self._body_max_tries = TEXT_BODY_MAX_TRIES
+        self._body_failures = FailureLog(_LOGGER, warn_after=3, give_up_after=self._body_max_tries)
         self._first = True
         self._failed = False
         self._index_ttl = TEXT_INDEX_TTL
@@ -1178,34 +1182,40 @@ class JmaTextCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any
         rows = select_rows(index, self._office_code, self._center)
         emit = not self._first and not self._failed
         names = {r["jsonName"] for r in rows if r.get("jsonName")}
-        for row in sorted(rows, key=lambda r: r.get("reportDatetime") or ""):
-            name = row.get("jsonName")
-            if not name or name in self._seen:
-                continue
-            if not emit:
-                self._suppressed.add(name)
-            body = None
-            for cand in body_names(row, area):
-                try:
-                    body = parse_text_xml(await self._fetch_text(TEXT_BODY_URL.format(name=cand)))
-                    break
-                except Exception as err:  # noqa: BLE001
-                    _LOGGER.debug("text info body %s failed: %s", row.get("header"), type(err).__name__)
-            if body is None:
-                continue  # retried next time
-            self._bodies[name] = body
-            self._seen.add(name)
-            if emit and name not in self._suppressed:
-                self._fire(row, body)
+        new = sorted((r for r in rows if r.get("jsonName") and r["jsonName"] not in self._seen),
+                     key=lambda r: r.get("reportDatetime") or "")
+        if not emit:
+            # never fires: mark seen and suppressed before any fetch, without bodies
+            for row in new:
+                self._suppressed.add(row["jsonName"])
+                self._seen.add(row["jsonName"])
+        else:
+            await self._ensure_bodies(new, area)
+            for row in new:
+                name = row["jsonName"]
+                if name in self._gave_up:
+                    continue  # already marked seen and suppressed
+                body = self._bodies.get(name)
+                if body is None:
+                    continue  # retried next time
+                self._seen.add(name)
+                if name not in self._suppressed:
+                    self._fire(row, body)
         # forget reports that left the index (an empty index is treated as a glitch, not as "all gone")
         if index:
             self._seen &= names
             self._suppressed &= names
+            self._gave_up &= names
             self._bodies = {k: v for k, v in self._bodies.items() if k in names}
+            self._body_failures.prune(names)
+        # bodies for the rows shown (new rows that failed above are retried once per cycle there)
         now = self._now()
+        shown = [latest_report(rows, kind, now, TEXT_LATEST_HOURS) for kind in ("pref", "region")]
+        senjo = senjo_active(rows, self._class10_code, now)
+        shown.append(senjo["row"] if senjo else None)
+        await self._ensure_bodies([r for r in shown if r is not None and r["jsonName"] in self._seen], area)
         data: dict[str, Any] = {}
-        for kind in ("pref", "region"):
-            row = latest_report(rows, kind, now, TEXT_LATEST_HOURS)
+        for kind, row in zip(("pref", "region"), shown):
             if row is None:
                 data[kind] = None
                 continue
@@ -1215,7 +1225,7 @@ class JmaTextCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any
                 "serial": str(row.get("serial", "")), "event_id": row.get("eventId", ""),
                 "summary": "", "advice": "", "notes": "", "last_issue": False}
             data[kind] = {**body, "row": row}
-        s = senjo_active(rows, self._class10_code, now)
+        s = senjo
         if s is None:
             data["senjo"] = {"active": False, "headline": None, "report_datetime": None, "kind": None, "until": None}
         else:
@@ -1224,6 +1234,31 @@ class JmaTextCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any
                              "report_datetime": s["row"].get("reportDatetime"),
                              "kind": " ".join(row_tags(s["row"])), "until": s["until"]}
         return data
+
+    async def _fetch_body(self, row: dict, area) -> dict | None:
+        """行の本文を取る。候補の名前を順に試し、どれも取れなければ None。"""
+        for cand in body_names(row, area):
+            try:
+                return parse_text_xml(await self._fetch_text(TEXT_BODY_URL.format(name=cand)))
+            except Exception as err:  # noqa: BLE001
+                _LOGGER.debug("text info body %s failed: %s", row.get("header"), type(err).__name__)
+        return None
+
+    async def _ensure_bodies(self, rows: list[dict], area) -> None:
+        """足りない本文を並べて取る。1 行ずつ失敗を数え、上限であきらめる（あきらめた行は流さない）。"""
+        todo = [r for r in rows if r["jsonName"] not in self._bodies and r["jsonName"] not in self._gave_up]
+        if not todo:
+            return
+        results = await asyncio.gather(*(self._fetch_body(r, area) for r in todo), return_exceptions=True)
+        for row, body in zip(todo, results):
+            name = row["jsonName"]
+            if isinstance(body, dict):
+                self._bodies[name] = body
+                self._body_failures.ok(name)
+            elif self._body_failures.failed(name, f"文章の気象情報の本文 {name}"):
+                self._gave_up.add(name)
+                self._seen.add(name)
+                self._suppressed.add(name)
 
     def _fire(self, row: dict, body: dict) -> None:
         payload = {

@@ -195,6 +195,7 @@ TEXT_SCAN_INTERVAL = 300
 TEXT_INDEX_TTL = 60.0
 EVENT_TEXT = "jma_weather_text"
 TEXT_LATEST_HOURS = 24
+TEXT_BODY_MAX_TRIES = 6  # 本文が取れない行をあきらめるまでの回数
 
 # --- G: 台風 ---
 TYPHOON_FEED_URLS = (

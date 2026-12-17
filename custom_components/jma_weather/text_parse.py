@@ -92,10 +92,15 @@ def latest_report(rows: list[dict], kind: str, now: dt.datetime, hours: int = 24
 
 
 def senjo_active(rows: list[dict], class10: str, now: dt.datetime) -> dict | None:
-    """地点の一次細分区域に、有効な線状降水帯の府県気象防災速報があれば {"row", "until"}。"""
+    """地点の一次細分区域に、有効な線状降水帯の府県気象防災速報があれば {"row", "until"}。取消の行と、取り消された事象の行は除く。"""
     best = None
+    # a cancelled event: eventIds carry a serial suffix ("..._<serial>"), so match on the part before "_"
+    cancelled = {str(r.get("eventId") or "").split("_")[0] for r in rows
+                 if r.get("infoType") == "取消" and r.get("eventId")}
     for r in rows:
         if r.get("kind") != "sokuho" or not any("線状降水帯" in t for t in row_tags(r)):
+            continue
+        if r.get("infoType") == "取消" or str(r.get("eventId") or "").split("_")[0] in cancelled:
             continue
         until = None
         chokuzen = r.get("senjouChokuzen") or []

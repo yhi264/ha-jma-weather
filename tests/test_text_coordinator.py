@@ -160,3 +160,36 @@ async def test_empty_or_bad_index_does_not_replay_week(hass):
     fake.rows = {"error": "x"}
     await c.async_refresh()
     assert c.last_update_success is False
+
+
+async def test_first_fetch_fetches_only_display_bodies(hass):
+    """最初の回は表示する行（府県・地方・線状降水帯）の本文だけを取る。"""
+    fake = TextFake()
+    c = _coord(hass, fake)
+    await c.async_refresh()
+    bodies = [u for u in fake.calls if "/developer/xml/data/" in u]
+    assert len(bodies) <= 4
+    assert c.data["pref"]["headline"] and c.data["region"]["headline"]
+
+
+async def test_body_gives_up_and_warns(hass, caplog):
+    """取れない本文は 3 回目に 1 度だけ警告し、6 回であきらめる。後で取れても流さず、取りにも行かない。"""
+    events = async_capture_events(hass, EVENT_TEXT)
+    fake = TextFake()
+    c = _coord(hass, fake)
+    await c.async_refresh()
+    a = fake.add(minutes=5)
+    fake.fail_bodies = {a}
+    for _ in range(6):
+        await c.async_refresh()
+    await hass.async_block_till_done()
+    warns = [r for r in caplog.records if r.levelname == "WARNING" and a in r.getMessage()]
+    assert len(warns) == 1
+    assert events == []
+    fake.fail_bodies = set()
+    fake.calls.clear()
+    await c.async_refresh()
+    await c.async_refresh()
+    await hass.async_block_till_done()
+    assert events == []
+    assert not any(a in u for u in fake.calls)
