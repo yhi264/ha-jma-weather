@@ -49,9 +49,13 @@ async def test_two_entries_share_one_warning_coordinator(hass):
         assert "4020300" not in shared._areas
         assert shared.has_areas() is True
 
+        hass.data[DOMAIN]["river"] = {"u": ("x", 0.0)}
+        hass.data[DOMAIN]["river_locks"] = {}
         assert await hass.config_entries.async_unload(e2.entry_id)
         await hass.async_block_till_done()
         assert hass.data.get(DOMAIN, {}).get("warning") is None
+        # shared stores go with the last entry
+        assert "river" not in hass.data[DOMAIN] and "river_locks" not in hass.data[DOMAIN]
 
 
 async def test_reloading_first_entry_keeps_shared_warning_coordinator_running(hass):

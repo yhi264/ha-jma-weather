@@ -66,4 +66,4 @@ async def test_coordinator_names_have_no_class20(hass):
     assert coords
     for c in coords:
         assert "4020300" not in c.name, c.name
-    assert any(c.name.endswith(entry.entry_id[:6]) for c in coords)
+    assert any(c.name.endswith(entry.entry_id[-6:]) for c in coords)

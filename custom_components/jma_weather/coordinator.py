@@ -162,7 +162,7 @@ def _err_text(err: BaseException) -> str:
 
 
 def _coordinator_name(kind: str, log_id: str) -> str:
-    """コーディネーターのログ名。市町村コードを含めず、エントリー ID の先頭 6 文字で区別する。"""
+    """コーディネーターのログ名。市町村コードを含めず、エントリー ID の末尾 6 文字で区別する。"""
     return f"{DOMAIN}_{kind}_{log_id}" if log_id else f"{DOMAIN}_{kind}"
 
 
@@ -172,6 +172,7 @@ class _EventsAfterUpdate:
     HA は取得した data を保存してから async_update_listeners を呼ぶ。
     そこで super() の後にイベントを流せば、イベントの受け手が
     coordinator.data やエンティティの状態を読むとき、新しい値が見える。
+    成功から失敗に変わった回も HA はリスナーを呼ぶので、例外の前に積んだイベントは data が変わらないまま流れる（前と同じ）。
     """
 
     _pending_events: list[tuple[str, dict]]
@@ -181,10 +182,13 @@ class _EventsAfterUpdate:
 
     @callback
     def async_update_listeners(self) -> None:
-        super().async_update_listeners()  # type: ignore[misc]
-        pending, self._pending_events = self._pending_events, []
-        for event_type, data in pending:
-            self.hass.bus.async_fire(event_type, data)  # type: ignore[attr-defined]
+        try:
+            super().async_update_listeners()  # type: ignore[misc]
+        finally:
+            # flush even if a listener raised
+            pending, self._pending_events = self._pending_events, []
+            for event_type, data in pending:
+                self.hass.bus.async_fire(event_type, data)  # type: ignore[attr-defined]
 
 
 class JmaWarningCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, dict]]):
@@ -1422,10 +1426,6 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
             _LOGGER.debug("typhoon report %s unparsable: %s", name, type(err).__name__)
             note_parse_failure(self.hass, _LOGGER, url, name, self._now().timestamp())
             return None
-        except FETCH_ERRORS as err:
-            _LOGGER.debug("typhoon report %s failed: %s", name, type(err).__name__)
-            self._fetch_failures.failed(url, name)
-            return None
         except Exception as err:  # noqa: BLE001
             _LOGGER.debug("typhoon report %s failed: %s", name, type(err).__name__)
             return None
@@ -1915,12 +1915,11 @@ class JmaKozuiCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, An
             self._cached[e["url"]] = t
         parsed = [(r, e["url"], t) for (e, t), r in zip(items, results) if r is not None]  # failures are retried
         targets = [x for x in parsed if self._target(x[0])]
+        # river state lives across runs (the short feed holds only ~10 h) and ages out after the window
+        self._state = {c: s for c, s in self._state.items() if s["t"] >= oldest}
         # a cancellation without a prefecture block matches a river already tracked (or targeted in this batch)
         known = set(self._state) | {x[0]["river_code"] for x in targets}
         targets += [x for x in parsed if not self._target(x[0]) and self._orphan_cancel(x[0], known)]
-
-        # river state lives across runs (the short feed holds only ~10 h) and ages out after the window
-        self._state = {c: s for c, s in self._state.items() if s["t"] >= oldest}
         for r, url, t in sorted(targets, key=lambda x: (x[0]["report_datetime"], x[0]["serial"], x[2])):
             code = r["river_code"]
             cur = self._state.get(code)

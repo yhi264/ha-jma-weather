@@ -53,6 +53,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     """config entry をセットアップする。"""
     session = async_get_clientsession(hass)
     feats = enabled_features(entry.options)
+    # entry ids are ULIDs: the head is a timestamp, so use the tail to tell entries apart in logs
+    log_id = entry.entry_id[-6:]
     scan_interval = entry.options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL)
 
     # 共有警報コーディネーター（HAに1つ）
@@ -71,7 +73,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
         office_code=entry.data[CONF_OFFICE],
         class20_code=entry.data[CONF_CLASS20],
         scan_interval=scan_interval,
-        log_id=entry.entry_id[:6],
+        log_id=log_id,
         area_name=entry.data.get(CONF_AREA_NAME, ""),
     )
     # bosai フィード(全国版・大)が一時的に落ちても 2a 警報センサーを巻き込まないよう、
@@ -81,7 +83,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     # 天気予報（地点ごと）。取得に失敗しても entry は止めない
     forecast = JmaForecastCoordinator(
         hass,
-        log_id=entry.entry_id[:6],
+        log_id=log_id,
         session=session,
         office_code=entry.data[CONF_OFFICE],
         class10_code=entry.data.get(CONF_CLASS10, ""),
@@ -95,7 +97,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     # アメダス（地点ごと）。取得に失敗しても entry は止めない
     amedas = JmaAmedasCoordinator(
         hass,
-        log_id=entry.entry_id[:6],
+        log_id=log_id,
         session=session,
         office_code=entry.data[CONF_OFFICE],
         class10_code=entry.data.get(CONF_CLASS10, ""),
@@ -110,7 +112,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     loc = entry.options.get(CONF_NOWCAST_LOCATION) if entry.options.get(CONF_NOWCAST_CUSTOM) else None
     nowcast = JmaNowcastCoordinator(
         hass,
-        log_id=entry.entry_id[:6],
+        log_id=log_id,
         session=session,
         office_code=entry.data[CONF_OFFICE],
         class10_code=entry.data.get(CONF_CLASS10, ""),
@@ -126,7 +128,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     # キキクル（地点ごと、ナウキャストの座標）。取得に失敗しても entry は止めない
     kikikuru = JmaKikikuruCoordinator(
         hass,
-        log_id=entry.entry_id[:6],
+        log_id=log_id,
         session=session,
         class20_code=entry.data[CONF_CLASS20],
         area_name=entry.data.get(CONF_AREA_NAME, ""),
@@ -139,7 +141,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     # 文章の気象情報（地点ごと）。取得に失敗しても entry は止めない
     text = JmaTextCoordinator(
         hass,
-        log_id=entry.entry_id[:6],
+        log_id=log_id,
         session=session,
         office_code=entry.data[CONF_OFFICE],
         class10_code=entry.data.get(CONF_CLASS10, ""),
@@ -152,7 +154,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     # 台風（地点ごと、ナウキャストの座標）。取得に失敗しても entry は止めない
     typhoon = JmaTyphoonCoordinator(
         hass,
-        log_id=entry.entry_id[:6],
+        log_id=log_id,
         session=session,
         class10_code=entry.data.get(CONF_CLASS10, ""),
         class20_code=entry.data[CONF_CLASS20],
@@ -165,7 +167,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     # 火山（地点ごと、ナウキャストの座標）。取得に失敗しても entry は止めない
     volcano = JmaVolcanoCoordinator(
         hass,
-        log_id=entry.entry_id[:6],
+        log_id=log_id,
         session=session,
         class20_code=entry.data[CONF_CLASS20],
         area_name=entry.data.get(CONF_AREA_NAME, ""),
@@ -178,7 +180,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool:
     # 指定河川洪水予報（府県で受けるか、選んだ川だけ）。取得に失敗しても entry は止めない
     kozui = JmaKozuiCoordinator(
         hass,
-        log_id=entry.entry_id[:6],
+        log_id=log_id,
         session=session,
         office_code=entry.data.get(CONF_OFFICE, ""),
         class20_code=entry.data[CONF_CLASS20],
@@ -232,6 +234,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool
                 hass.data[DOMAIN].pop("table_locks", None)
                 hass.data[DOMAIN].pop("tiles", None)
                 hass.data[DOMAIN].pop("tile_locks", None)
+                hass.data[DOMAIN].pop("river", None)
+                hass.data[DOMAIN].pop("river_locks", None)
                 hass.data[DOMAIN].pop("fresh", None)
                 hass.data[DOMAIN].pop("fresh_locks", None)
                 hass.data[DOMAIN].pop("bad_reports", None)
