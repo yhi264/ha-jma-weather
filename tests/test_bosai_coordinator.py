@@ -90,6 +90,7 @@ def _coord_with(hass, feed_ref, bodies):
         raise AssertionError(url)
 
     coord._fetch_text = fake_get_text
+    coord._feed_ttl = 0
     coord._now = lambda: dt.datetime(2026, 6, 7, 12, 40, tzinfo=dt.timezone(dt.timedelta(hours=9)))
     return coord
 

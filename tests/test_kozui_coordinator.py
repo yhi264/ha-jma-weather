@@ -16,7 +16,7 @@ def _coord(hass, fake, office=OITA_OFFICE, rivers=None, now=NOW):
     c._fetch_text = fake.text
     clock = {"now": now}
     c._now = lambda: clock["now"]
-    c._ttl = 0.0
+    c._feed_ttl = 0.0
     c._clock = clock
     return c
 
@@ -311,3 +311,20 @@ async def test_old_bodies_leave_shared_cache(hass):
     c._clock["now"] = NOW + dt.timedelta(hours=49)
     await _run(hass, c)
     assert url not in hass.data[DOMAIN]["tables"]
+
+
+async def test_empty_short_feed_no_long(hass):
+    from kozui_fake import LONG
+    from custom_components.jma_weather.const import KOZUI_SHORT_SPAN_H
+
+    fake = KozuiFake()
+    c = _coord(hass, fake)
+    await _run(hass, c)
+    assert fake.calls.count(LONG) == 1
+    for i in (1, 2):
+        c._clock["now"] = NOW + dt.timedelta(minutes=2 * i)
+        await _run(hass, c)
+    assert fake.calls.count(LONG) == 1
+    c._clock["now"] = NOW + dt.timedelta(hours=KOZUI_SHORT_SPAN_H + 1)
+    await _run(hass, c)
+    assert fake.calls.count(LONG) == 2

@@ -359,7 +359,7 @@ def setup_typhoon_entry(hass, setup_nowcast_entry):
         patch(m + "JmaTyphoonCoordinator._fetch_json", y_json),
         patch(m + "JmaTyphoonCoordinator._fetch_text", y_text),
         patch(m + "JmaTyphoonCoordinator._now", lambda self: ynow["now"]),
-        patch(m + "TYPHOON_FEED_TTL", 0.0),
+        patch(m + "FEED_TTL", 0.0),
     ]
 
     async def _setup(options=None):
@@ -395,6 +395,7 @@ def setup_volcano_entry(hass, setup_nowcast_entry):
         patch(m + "JmaVolcanoCoordinator._fetch_text", v_text),
         patch(m + "JmaVolcanoCoordinator._now", lambda self: vnow["now"]),
         patch(m + "VOLCANO_TTL", 0.0),
+        patch(m + "FEED_TTL", 0.0),
     ]
 
     async def _setup(options=None):
@@ -425,7 +426,7 @@ def setup_kozui_entry(hass, setup_nowcast_entry):
     patches = [
         patch(m + "JmaKozuiCoordinator._fetch_text", k_text),
         patch(m + "JmaKozuiCoordinator._now", lambda self: know["now"]),
-        patch(m + "KOZUI_TTL", 0.0),
+        patch(m + "FEED_TTL", 0.0),
     ]
 
     async def _setup(options=None):

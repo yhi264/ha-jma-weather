@@ -117,7 +117,11 @@ PHENOMENA: list[dict] = [
 ]
 
 # --- Phase 2b: 防災気象情報 ---
-BOSAI_FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/extra.xml"
+# 共有のフィード（防災・洪水・台風・火山が同じ取得を使う）
+FEED_EXTRA_URL = "https://www.data.jma.go.jp/developer/xml/feed/extra.xml"
+FEED_EXTRA_LONG_URL = "https://www.data.jma.go.jp/developer/xml/feed/extra_l.xml"
+FEED_TTL = 60.0
+BOSAI_FEED_URL = FEED_EXTRA_URL
 
 PRODUCT_TATSUMAKI = "VPHW50"   # 竜巻注意情報
 PRODUCT_TATSUMAKI_WITNESS = "VPHW51"  # 竜巻注意情報（目撃情報付き）。VPHW50 と同じ枠で扱う
@@ -191,13 +195,13 @@ TEXT_LATEST_HOURS = 24
 
 # --- G: 台風 ---
 TYPHOON_FEED_URLS = (
-    "https://www.data.jma.go.jp/developer/xml/feed/extra_l.xml",
+    FEED_EXTRA_LONG_URL,
     "https://www.data.jma.go.jp/developer/xml/feed/other_l.xml",
 )
 TYPHOON_PRODUCTS = ("VPTW60", "VPTW61", "VPTW62")
 PRODUCT_TYPHOON_PROB = "VPTA50"
 TYPHOON_SCAN_INTERVAL = 600
-TYPHOON_FEED_TTL = 60.0
+TYPHOON_FEED_TTL = FEED_TTL
 TYPHOON_MAX_AGE_H = 12
 EVENT_TYPHOON = "jma_weather_typhoon"
 
@@ -207,16 +211,17 @@ VOLCANO_WARNING_URL = "https://www.jma.go.jp/bosai/volcano/data/warning.json"
 VOLCANO_LIST_URL = "https://www.jma.go.jp/bosai/volcano/const/volcano_list.json"
 VOLCANO_PRODUCTS = ("VFVO50", "VFVO53", "VFVO54", "VFVO55", "VFVO56", "VFVO70")
 VOLCANO_SCAN_INTERVAL = 600
-VOLCANO_TTL = 60.0
+VOLCANO_TTL = FEED_TTL
 VOLCANO_NEAR_KM = 60.0
 VOLCANO_RECENT_H = 24  # forecasts, warnings and flashes older than this in the feed are not fetched
 EVENT_VOLCANO = "jma_weather_volcano"
 
 # 指定河川洪水予報（VXKO。H）
-KOZUI_FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/extra.xml"
-KOZUI_FEED_LONG_URL = "https://www.data.jma.go.jp/developer/xml/feed/extra_l.xml"
+KOZUI_FEED_URL = FEED_EXTRA_URL
+KOZUI_FEED_LONG_URL = FEED_EXTRA_LONG_URL
+KOZUI_SHORT_SPAN_H = 6  # an empty short feed is not a gap until the last success is older than this
 KOZUI_SCAN_INTERVAL = 120
-KOZUI_TTL = 60.0
+KOZUI_TTL = FEED_TTL
 KOZUI_MAX_AGE_H = 48
 KOZUI_PARALLEL = 6  # bodies fetched at once (prefecture mode reads every bulletin in the window)
 EVENT_KOZUI = "jma_weather_kozui"

@@ -27,6 +27,7 @@ def _coord(hass, fake, city, point, now=NOW):
     c._fetch_text = fake.text
     c._now = lambda: now
     c._ttl = 0.0
+    c._feed_ttl = 0.0
     return c
 
 

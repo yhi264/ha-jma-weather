@@ -25,7 +25,7 @@ from .const import (
     KOZUI_MAX_AGE_H,
     KOZUI_PARALLEL,
     KOZUI_SCAN_INTERVAL,
-    KOZUI_TTL,
+    KOZUI_SHORT_SPAN_H,
     VOLCANO_RECENT_H,
     EVENT_VOLCANO,
     VOLCANO_FEED_URL,
@@ -37,7 +37,7 @@ from .const import (
     VOLCANO_WARNING_URL,
     EVENT_TYPHOON,
     PRODUCT_TYPHOON_PROB,
-    TYPHOON_FEED_TTL,
+    FEED_TTL,
     TYPHOON_FEED_URLS,
     TYPHOON_MAX_AGE_H,
     TYPHOON_PRODUCTS,
@@ -258,6 +258,7 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
         self._office_code = office_code
         self._class20_code = class20_code
         self._area_name = area_name
+        self._feed_ttl = FEED_TTL
         # 前回の結果（イベントの比較用。None は未取得）
         self._last: dict[str, Any] | None = None
         # 地点を対象にした最後の竜巻注意情報（同じ府県の別の地域だけの報が後に来ても、期限まで保つ）
@@ -296,8 +297,8 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
     async def _async_update_data(self) -> dict[str, Any]:
         self._pending_events = []
         try:
-            feed = await self._fetch_text(BOSAI_FEED_URL)
-            entries = relevant_entries(parse_feed(feed), self._office_code)
+            feed = await _feed_entries(self.hass, self._session, BOSAI_FEED_URL, self._feed_ttl, self._fetch_text)
+            entries = relevant_entries(feed, self._office_code)
             by_product = {e["product"]: e for e in entries}
             bodies: dict[str, str] = {}
             for prod, e in by_product.items():
@@ -1229,9 +1230,25 @@ async def _shared_report(hass: HomeAssistant, url: str, fetch_text, parse) -> di
     return await async_get_table(hass, url, fetch)
 
 
-async def _feed_entries(hass: HomeAssistant, url: str, fetch_text, ttl: float) -> list[dict]:
-    feed = await async_get_fresh(hass, url, fetch_text, ttl)
-    return await hass.async_add_executor_job(parse_feed, feed)
+async def _feed_entries(
+    hass: HomeAssistant, session, url: str, ttl: float, fetch_text=None
+) -> list[dict]:
+    """Atom フィードを取って解析した項の一覧を、地点・種類の間で ttl 秒共有する。
+
+    返した一覧は共有なので書き換えない。失敗は置かない。fetch_text は各コーディネーターの取得（試験で差し替える）。
+    """
+    async def default_fetch(u: str) -> str:
+        async with session.get(u, timeout=aiohttp.ClientTimeout(total=60)) as resp:
+            resp.raise_for_status()
+            return await resp.text()
+
+    get_text = fetch_text or default_fetch
+
+    async def fetch(key: str) -> list[dict]:
+        text = await get_text(key.split("#", 1)[0])
+        return await hass.async_add_executor_job(parse_feed, text)
+
+    return await async_get_fresh(hass, url + "#entries", fetch, ttl)
 
 
 class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
@@ -1261,7 +1278,7 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         self._nowcast = nowcast
         self._class15: str | None = None
         self._class15_known = False
-        self._feed_ttl = TYPHOON_FEED_TTL
+        self._feed_ttl = FEED_TTL
         self._first = True
         self._failed = False
         self._known: dict[str, bool] = {}  # event_id -> was a typhoon (TS+) when last seen
@@ -1316,7 +1333,7 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         oldest = now - timedelta(hours=TYPHOON_MAX_AGE_H)
         entries: dict[str, dict] = {}
         for feed_url in TYPHOON_FEED_URLS:
-            for e in await _feed_entries(self.hass, feed_url, self._fetch_text, self._feed_ttl):
+            for e in await _feed_entries(self.hass, self._session, feed_url, self._feed_ttl, self._fetch_text):
                 if e["product"] not in TYPHOON_PRODUCTS and e["product"] != PRODUCT_TYPHOON_PROB:
                     continue
                 t = _feed_time(e["updated"])
@@ -1454,6 +1471,7 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         self._nowcast = nowcast
         self._selected = set(volcanoes or [])  # empty: target and nearby volcanoes (auto)
         self._ttl = VOLCANO_TTL
+        self._feed_ttl = FEED_TTL
         self._first = True
         self._failed = False
         self._seen: set[str] = set()
@@ -1507,7 +1525,7 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         now = self._now()
         oldest = now - timedelta(hours=VOLCANO_RECENT_H)
         entries = []
-        for e in await _feed_entries(self.hass, VOLCANO_FEED_URL, self._fetch_text, self._ttl):
+        for e in await _feed_entries(self.hass, self._session, VOLCANO_FEED_URL, self._feed_ttl, self._fetch_text):
             if e["product"] not in VOLCANO_PRODUCTS:
                 continue
             t = _feed_time(e["updated"])
@@ -1650,7 +1668,8 @@ class JmaKozuiCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, An
         self._class20_code = class20_code
         self._area_name = area_name
         self._rivers = list(rivers or [])
-        self._ttl = KOZUI_TTL
+        self._feed_ttl = FEED_TTL
+        self._short_span_h = KOZUI_SHORT_SPAN_H
         self._first = True
         self._failed = False
         self._seen: dict[str, dt.datetime] = {}  # url -> feed time (pruned by age, not by feed)
@@ -1668,12 +1687,8 @@ class JmaKozuiCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, An
             return await resp.text()
 
     async def _entries(self, url: str) -> list[dict]:
-        """フィードの解析済みの項（地点の間で共有。台風の文字列の置き場とキーを分ける）。"""
-        async def fetch(key: str) -> list[dict]:
-            text = await self._fetch_text(key.split("#", 1)[0])
-            return await self.hass.async_add_executor_job(parse_feed, text)
-
-        return await async_get_fresh(self.hass, url + "#entries", fetch, self._ttl)
+        """フィードの解析済みの項（防災・台風・火山と共有）。"""
+        return await _feed_entries(self.hass, self._session, url, self._feed_ttl, self._fetch_text)
 
     async def _async_update_data(self) -> dict[str, Any]:
         self._pending_events = []
@@ -1704,7 +1719,10 @@ class JmaKozuiCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, An
         now = self._now()
         short = await self._entries(KOZUI_FEED_URL)
         times = [t for t in (_feed_time(e["updated"]) for e in short) if t is not None]
-        gap = not times or (self._last_ok is not None and min(times) > self._last_ok)
+        if times:
+            gap = self._last_ok is not None and min(times) > self._last_ok
+        else:  # empty short feed: only a gap once the last success is old
+            gap = self._last_ok is not None and now - self._last_ok > timedelta(hours=self._short_span_h)
         entries = short
         if self._first or self._failed or gap:
             merged = {e["url"]: e for e in await self._entries(KOZUI_FEED_LONG_URL)}

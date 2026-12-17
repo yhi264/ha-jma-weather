@@ -36,28 +36,43 @@ def _ttl(data: bytes | None) -> float:
     return TILE_TTL if data is not None else TILE_MISSING_TTL
 
 
+async def async_get_expiring(
+    hass: HomeAssistant,
+    store: str,
+    key: str,
+    fetch: Callable[[str], Awaitable[Any]],
+    ttl: Callable[[Any], float],
+) -> Any:
+    """key の中身を ttl(中身) 秒だけ地点の間で共有する。失敗は置かず、その鍵の lock も外す。古いものは取得のたびに刈る。"""
+    items = hass.data.setdefault(DOMAIN, {}).setdefault(store, {})
+    locks = hass.data[DOMAIN].setdefault(f"{store.removesuffix('s')}_locks", {})
+    now = time.monotonic()
+    hit = items.get(key)
+    if hit is not None and now - hit[1] < ttl(hit[0]):
+        return hit[0]
+    lock = locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        now = time.monotonic()
+        hit = items.get(key)
+        if hit is not None and now - hit[1] < ttl(hit[0]):
+            return hit[0]
+        try:
+            data = await fetch(key)
+        except BaseException:
+            locks.pop(key, None)
+            raise
+        for old in [k for k, (d, t) in items.items() if now - t >= ttl(d)]:
+            items.pop(old, None)
+            locks.pop(old, None)
+        items[key] = (data, now)
+        return data
+
+
 async def async_get_tile(
     hass: HomeAssistant, url: str, fetch: Callable[[str], Awaitable[bytes | None]]
 ) -> bytes | None:
     """url のタイルを返す。10 分は手元に置き、地点をまたいで 1 回だけ引く。None（404）は 1 分だけ置く。"""
-    store = hass.data.setdefault(DOMAIN, {}).setdefault("tiles", {})
-    locks = hass.data[DOMAIN].setdefault("tile_locks", {})
-    now = time.monotonic()
-    hit = store.get(url)
-    if hit is not None and now - hit[1] < _ttl(hit[0]):
-        return hit[0]
-    lock = locks.setdefault(url, asyncio.Lock())
-    async with lock:
-        now = time.monotonic()
-        hit = store.get(url)
-        if hit is not None and now - hit[1] < _ttl(hit[0]):
-            return hit[0]
-        data = await fetch(url)
-        for old in [u for u, (d, t) in store.items() if now - t >= _ttl(d)]:
-            store.pop(old, None)
-            locks.pop(old, None)
-        store[url] = (data, now)
-        return data
+    return await async_get_expiring(hass, "tiles", url, fetch, _ttl)
 
 
 async def async_get_fresh(

@@ -128,3 +128,26 @@ async def test_fresh_failure_not_stored(hass):
         return "x"
 
     assert await async_get_fresh(hass, "v", ok, 60.0) == "x"
+
+
+async def test_tile_error_lock_released(hass):
+    from custom_components.jma_weather.const import DOMAIN
+    fetch, _ = _counting(exc=OSError("x"))
+    with pytest.raises(OSError):
+        await async_get_tile(hass, "u", fetch)
+    assert "u" not in hass.data[DOMAIN]["tile_locks"]
+    fetch2, calls2 = _counting()
+    assert await async_get_tile(hass, "u", fetch2) == b"png"
+    assert calls2 == ["u"]
+
+
+async def test_expiring_prunes_old_keys(hass):
+    from custom_components.jma_weather.const import DOMAIN
+    from custom_components.jma_weather.tables import async_get_expiring
+    fetch, _ = _counting()
+    with patch("custom_components.jma_weather.tables.time.monotonic", return_value=1000.0):
+        await async_get_expiring(hass, "tiles", "A", fetch, lambda d: 10.0)
+    with patch("custom_components.jma_weather.tables.time.monotonic", return_value=1011.0):
+        await async_get_expiring(hass, "tiles", "B", fetch, lambda d: 10.0)
+    assert set(hass.data[DOMAIN]["tiles"]) == {"B"}
+    assert set(hass.data[DOMAIN]["tile_locks"]) == {"B"}
