@@ -156,7 +156,7 @@ def parse_vfvo50(xml_text: str) -> dict[str, Any]:
     """噴火警報・予報。"""
     root = ET.fromstring(xml_text)
     out: dict[str, Any] = {**_head(root), "volcano": "", "volcano_code": "", "level": None,
-                           "last_level": None, "condition": "", "cities": set(), "sea": False}
+                           "last_level": None, "condition": "", "cities": set(), "sea": False, "sea_cities": set()}
     out["volcano"], out["volcano_code"] = _volcano(root, "噴火警報・予報")
     for info in _body_infos(root, "噴火警報・予報（対象火山）"):
         item = _child(info, "Item")
@@ -168,8 +168,9 @@ def parse_vfvo50(xml_text: str) -> dict[str, Any]:
         break
     for info in _body_infos(root, "噴火警報・予報（対象市町村等）"):
         out["cities"] |= {c for c in _area_codes(info) if len(c) == 7}
-        if any(_ctext(_child(i, "Kind"), "Code") == "03" for i in info if _local(i.tag) == "Item"):
-            out["sea"] = True
+        for i in info:  # a city whose own item is 03 is a surrounding-sea warning, others in the bulletin are land
+            if _local(i.tag) == "Item" and _ctext(_child(i, "Kind"), "Code") == "03":
+                out["sea_cities"] |= {c for c in _area_codes(i) if len(c) == 7}
     return out
 
 

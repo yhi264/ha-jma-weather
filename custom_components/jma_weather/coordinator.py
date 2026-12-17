@@ -28,7 +28,10 @@ from .const import (
     KOZUI_PARALLEL,
     KOZUI_SCAN_INTERVAL,
     KOZUI_SHORT_SPAN_H,
+    FETCH_WARN_AFTER,
+    TYPHOON_REPORT_RE,
     VOLCANO_RECENT_H,
+    VOLCANO_REPORT_RE,
     EVENT_VOLCANO,
     VOLCANO_FEED_URL,
     VOLCANO_LIST_URL,
@@ -1330,7 +1333,6 @@ async def _feed_entries(
     return await async_get_fresh(hass, url + "#entries", fetch, ttl)
 
 
-_TYPHOON_REPORT_RE = re.compile(r"_(VPTW6\d|VPTA50)_")  # file names this coordinator owns in bad_reports
 
 
 class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
@@ -1368,7 +1370,8 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         self._storm: bool | None = None
         self._suppressed: set[str] = set()  # report URLs seen while events were suppressed
         self._prob_max_age = timedelta(hours=TYPHOON_PROB_MAX_AGE_H)
-        self._fetch_failures = FailureLog(_LOGGER, warn_after=3, give_up_after=None)
+        self._report_re = TYPHOON_REPORT_RE
+        self._fetch_failures = FailureLog(_LOGGER, warn_after=FETCH_WARN_AFTER, give_up_after=None)
 
     def _now(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
@@ -1455,7 +1458,7 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
             self._suppressed |= set(entries)
         self._suppressed &= set(entries)
         self._fetch_failures.prune(set(entries))
-        prune_bad_reports(self.hass, set(entries), _TYPHOON_REPORT_RE)
+        prune_bad_reports(self.hass, set(entries), self._report_re)
         latest: dict[str, dict] = {}
         for url, e in entries.items():
             if e["product"] == PRODUCT_TYPHOON_PROB:
@@ -1556,7 +1559,6 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         self._queue_event(EVENT_TYPHOON, payload)
 
 
-_VOLCANO_REPORT_RE = re.compile(r"_VFVO(50|53|54|55|56|70)_")  # file names this coordinator owns in bad_reports
 _VOLCANO_PARSERS = {
     "VFVO50": parse_vfvo50, "VFVO53": parse_ash, "VFVO54": parse_ash, "VFVO55": parse_ash,
     "VFVO56": parse_vfvo56, "VFVO70": parse_vfvo70,
@@ -1595,7 +1597,8 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         self._seen: set[str] = set()
         self._eruptions: set[str] = set()  # EventIDs of eruption flashes fired here
         self._list_warned = False
-        self._fetch_failures = FailureLog(_LOGGER, warn_after=3, give_up_after=None)
+        self._report_re = VOLCANO_REPORT_RE
+        self._fetch_failures = FailureLog(_LOGGER, warn_after=FETCH_WARN_AFTER, give_up_after=None)
 
     def _now(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
@@ -1665,7 +1668,7 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         feed = await _feed_entries(self.hass, self._session, VOLCANO_FEED_URL, self._feed_ttl, self._fetch_text)
         live = {e["url"] for e in feed}
         self._fetch_failures.prune(live)
-        prune_bad_reports(self.hass, live, _VOLCANO_REPORT_RE)
+        prune_bad_reports(self.hass, live, self._report_re)
         for e in feed:
             if e["product"] not in VOLCANO_PRODUCTS:
                 continue
@@ -1751,8 +1754,8 @@ class JmaVolcanoCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
     def _maybe_fire(self, product: str, r: dict, near) -> None:
         city = self._class20_code
         if product == "VFVO50":
-            if r["sea"]:
-                return  # surrounding-sea warning: not a warning for any town
+            if r["sea"] or city in r["sea_cities"]:
+                return  # surrounding-sea warning (Kind 3x, or this city's own item is 03); land cities still fire
             if city in r["cities"] or near(r["volcano_code"]):
                 self._fire("warning", r, level=r["level"], last_level=r["last_level"], condition=r["condition"])
         elif product == "VFVO56":

@@ -8,6 +8,7 @@ from pytest_homeassistant.common import async_capture_events
 from custom_components.jma_weather.const import EVENT_VOLCANO
 from custom_components.jma_weather.coordinator import JmaVolcanoCoordinator
 
+from test_volcano_parse import _mixed_land_sea_vfvo50
 from volcano_fake import JST, NOW, VolcanoFake, read
 
 KAGOSHIMA = (31.560, 130.558)   # 鹿児島市役所（桜島の対象市町村 4620100）
@@ -236,6 +237,21 @@ async def test_sea_area_warning_no_event(hass):
     assert events == []
 
 
+async def test_mixed_land_sea_bulletin(hass):
+    """陸の市町村は噴火警報のイベントを受け、同じ報の周辺海域の項の市町村は受けない。"""
+    text = _mixed_land_sea_vfvo50()
+    for city, expected in (("1438200", 1), ("4621400", 0)):
+        events = async_capture_events(hass, EVENT_VOLCANO)
+        fake = VolcanoFake()
+        c = _coord(hass, fake, city, OITA)
+        await _run(hass, c)
+        fake.add("VFVO50", "", text=text)
+        await _run(hass, c)
+        assert len([e for e in events if e.data["kind"] == "warning"]) == expected
+        events.clear()
+        hass.data.pop("jma_weather", None)  # forget cached bodies between locations
+
+
 async def test_amount_mixed_formats(hass):
     """旧形式（70〜73）と新形式（30〜37）が同じ市町村に来たら、数字ではなく強さで比べる（K-5）。"""
     # synthetic: the old sample moved to the new sample's hour so both forecasts overlap
@@ -273,6 +289,14 @@ async def test_ash_correction_same_time(hass):
     await _run(hass, c)
     assert c.data["ash"]["amount"] == "少量の降灰"
     assert c.data["ashfall"] is False
+    # reverse add order: the same correction still wins
+    fake2 = VolcanoFake()
+    fake2.n = 200
+    fake2.add("VFVO54", "", when=NOW, text=weak)
+    fake2.add("VFVO54", "vfvo54_old.xml", when=NOW - dt.timedelta(minutes=5))
+    c2 = _coord(hass, fake2, "4620100", KAGOSHIMA)
+    await _run(hass, c2)
+    assert c2.data["ash"]["amount"] == "少量の降灰"
 
 
 async def test_bad_volcano_report_warned_once(hass, caplog):

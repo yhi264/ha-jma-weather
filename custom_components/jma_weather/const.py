@@ -220,6 +220,9 @@ VOLCANO_PRODUCTS = ("VFVO50", "VFVO53", "VFVO54", "VFVO55", "VFVO56", "VFVO70")
 VOLCANO_SCAN_INTERVAL = 600
 VOLCANO_TTL = FEED_TTL
 VOLCANO_NEAR_KM = 60.0
+VOLCANO_REPORT_RE = re.compile(r"_VFVO(50|53|54|55|56|70)_")  # file names the volcano coordinator owns in bad_reports
+TYPHOON_REPORT_RE = re.compile(r"_(VPTW6\d|VPTA50)_")  # file names the typhoon coordinator owns in bad_reports
+FETCH_WARN_AFTER = 3  # consecutive fetch failures of one report before the single warning
 VOLCANO_RECENT_H = 24  # forecasts, warnings and flashes older than this in the feed are not fetched
 EVENT_VOLCANO = "jma_weather_volcano"
 

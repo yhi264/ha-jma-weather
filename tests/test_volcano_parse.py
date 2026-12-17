@@ -209,3 +209,22 @@ def test_vfvo70_duplicate_city_keeps_strongest():
     # synthetic: the city 4621400 appears again, later, with the weaker code 01
     text = _read("vfvo70.xml").replace("<Code>4646800</Code>", "<Code>4621400</Code>")
     assert parse_vfvo70(text)["by_city"]["4621400"]["code"] == "02"
+
+
+def _mixed_land_sea_vfvo50() -> str:
+    """synthetic: the land city 1438200 keeps item 01, and a second city 4621400 gets a surrounding-sea item 03."""
+    text = _read("vfvo50.xml")
+    body = text.index("<Body")
+    i = text.index('<VolcanoInfo type="噴火警報・予報（対象市町村等）">', body)
+    j = text.index("<Item>", i)
+    sea_item = ("<Item><Kind><Name>噴火警報（周辺海域）</Name><Code>03</Code><Condition>発表</Condition></Kind>"
+                '<Areas codeType="気象・地震・火山情報／市町村等"><Area><Name>試験町</Name>'
+                "<Code>4621400</Code></Area></Areas></Item>")
+    return text[:j] + sea_item + text[j:]
+
+
+def test_vfvo50_mixed_land_sea_bulletin():
+    r = parse_vfvo50(_mixed_land_sea_vfvo50())
+    assert r["sea"] is False
+    assert r["sea_cities"] == {"4621400"}
+    assert "1438200" in r["cities"] and "4621400" in r["cities"]
