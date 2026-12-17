@@ -370,7 +370,7 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
                 EVENT_INFO,
                 {**ev, "class20_code": self._class20_code, "area_name": self._area_name},
             )
-        self._last = merge_info_last(self._last, data)
+        self._last = merge_info_last(self._last, data, self._kiroku_dedup_sec)
         return data
 
 

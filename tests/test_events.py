@@ -151,3 +151,21 @@ def test_kirokuame_cross_format_dedup():
     assert diff_info(prev, _kiro("VPBS50", "2026-12-09T12:25:00+09:00")) == []
     ev = diff_info(prev, _kiro("VPBS50", "2026-12-09T12:40:00+09:00"))
     assert len(ev) == 1 and ev[0]["source"] == "VPBS50"
+
+
+def test_kirokuame_dedup_anchors_on_fired_report():
+    """抑えた報は次の報の比較の基準にしない（形式ごとに 1 通ずつ届く 2 つの報は 2 回流す）。"""
+    last = merge_info_last(None, _kiro("VPFJ50", "2026-12-09T12:00:00+09:00"))
+    fired = []
+    for source, rdt in (
+        ("VPFJ50", "2026-12-09T12:20:00+09:00"),
+        ("VPBS50", "2026-12-09T12:21:00+09:00"),
+        ("VPFJ50", "2026-12-09T12:27:00+09:00"),
+        ("VPBS50", "2026-12-09T12:28:00+09:00"),
+    ):
+        curr = _kiro(source, rdt)
+        for _ in range(2):  # the same report comes back on the next poll
+            fired += [e["report_datetime"] for e in diff_info(last, curr)]
+            last = merge_info_last(last, curr)
+        assert "_absorbed" not in curr["kirokuame"]
+    assert fired == ["2026-12-09T12:20:00+09:00", "2026-12-09T12:27:00+09:00"]

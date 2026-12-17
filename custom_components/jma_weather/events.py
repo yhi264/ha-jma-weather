@@ -88,16 +88,50 @@ def is_older(a: str, b: str) -> bool:
     return da is not None and db is not None and da < db
 
 
-def merge_info_last(prev: dict[str, Any] | None, curr: dict[str, Any]) -> dict[str, Any]:
-    """比較用の前回の記録を更新する。報が空（フィードから流れ落ちた）の種類は前の報を保つ。"""
+def merge_info_last(
+    prev: dict[str, Any] | None, curr: dict[str, Any], dedup_sec: int | None = None
+) -> dict[str, Any]:
+    """比較用の前回の記録を更新する。報が空（フィードから流れ落ちた）の種類は前の報を保つ。
+
+    別の形式の写しとして流さなかった記録的短時間大雨の報は、印（_absorbed）を付けて写しで保つ。
+    印の付いた報は次の報をまとめる基準にしない（流した報 1 つがまとめるのは、別の形式の写し 1 つまで）。
+    """
+    if dedup_sec is None:
+        dedup_sec = KIROKU_DEDUP_SEC
     out = dict(prev or {})
     for kind in INFO_KINDS:
         cur = curr.get(kind) or {}
+        old = out.get(kind) or {}
         if cur.get("report_datetime"):
-            out[kind] = cur
+            if _same_report(cur, old):
+                if old.get("_absorbed"):
+                    out[kind] = {**cur, "_absorbed": True}  # keep the mark across repeat polls
+                else:
+                    out[kind] = cur
+            elif prev is not None and _absorbed_copy(kind, cur, old, dedup_sec):
+                out[kind] = {**cur, "_absorbed": True}
+            else:
+                out[kind] = cur
         elif kind not in out:
             out[kind] = cur
     return out
+
+
+def _same_report(cur: dict[str, Any], old: dict[str, Any]) -> bool:
+    return (cur.get("info_type"), cur.get("report_datetime"), cur.get("source")) == (
+        old.get("info_type"), old.get("report_datetime"), old.get("source"))
+
+
+def _absorbed_copy(kind: str, cur: dict[str, Any], old: dict[str, Any], dedup_sec: int) -> bool:
+    """cur が old（流した報）の別の形式の写しか。old 自体が写しなら基準にしない。"""
+    return (
+        kind == "kirokuame"
+        and not old.get("_absorbed")
+        and cur.get("source") != old.get("source")
+        and bool(old.get("report_datetime"))
+        and not is_older(cur.get("report_datetime", ""), old.get("report_datetime", ""))
+        and _within(cur.get("report_datetime", ""), old["report_datetime"], dedup_sec)
+    )
 
 
 def _within(a: str, b: str, sec: int) -> bool:
@@ -114,6 +148,7 @@ def diff_info(
 
     prev は merge_info_last で作った記録。前回より古い報では流さない。
     記録的短時間大雨は、新旧の形式（source が違う）で発表時刻が dedup_sec 以内なら同じ報として流さない。
+    基準は前回に流した報で、流さなかった写し（_absorbed の印）は基準にしない。
     """
     if dedup_sec is None:
         dedup_sec = KIROKU_DEDUP_SEC
@@ -130,12 +165,7 @@ def diff_info(
             continue
         if is_older(rdt, old.get("report_datetime", "")):
             continue  # 古いフィードの写しが返った
-        if (
-            kind == "kirokuame"
-            and cur.get("source") != old.get("source")
-            and old.get("report_datetime")
-            and _within(rdt, old["report_datetime"], dedup_sec)
-        ):
+        if _absorbed_copy(kind, cur, old, dedup_sec):
             continue  # 同じ記録的短時間大雨が別の形式で届いた
         events.append({"kind": kind, **cur})
     return events
