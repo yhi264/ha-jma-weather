@@ -92,10 +92,10 @@
 | entity_id suffix | 情報 |
 |---|---|
 | `doshakei` | 土砂災害警戒情報（市町村単位） |
-| `tatsumaki` | 竜巻注意情報（目撃情報付きを含む。府県単位・約1時間有効） |
+| `tatsumaki` | 竜巻注意情報（目撃情報付きを含む。約1時間有効）。（0.11.2）報の対象の市町村に地点が含まれるときだけ on（市町村の一覧が無い報は府県単位）。同じ府県の別の地域だけの報が後から出ても、地点の報の期限までは on のまま |
 | `kirokuame` | 記録的短時間大雨情報（府県単位） |
 
-属性: `info_type` / `report_datetime` / `headline`、竜巻は `valid_until`、土砂は `target_areas`。
+属性: `info_type` / `report_datetime` / `headline`、竜巻は `valid_until`、`target_areas`（土砂は市町村、竜巻は大隅地方などの一次細分区域）。
 
 ## イベント（0.3.0）
 
@@ -115,7 +115,7 @@
 
 ### `jma_weather_info` — 防災情報の新しい報
 
-土砂災害警戒情報・竜巻注意情報・記録的短時間大雨情報が新しく出るたびに 1 回流します（解除の報も含む）。キーは `kind`（`doshakei` / `tatsumaki` / `kirokuame`）、`class20_code`、`area_name`、`active`、`info_type`、`headline`、`report_datetime` と、上の防災情報センサーの属性と同じもの。
+土砂災害警戒情報・竜巻注意情報・記録的短時間大雨情報が新しく出るたびに 1 回流します（解除の報も含む）。地点の市町村を含まない竜巻注意情報では流しません。キーは `kind`（`doshakei` / `tatsumaki` / `kirokuame`）、`class20_code`、`area_name`、`active`、`info_type`、`headline`、`report_datetime` と、上の防災情報センサーの属性と同じもの。
 
 ```yaml
 automation:

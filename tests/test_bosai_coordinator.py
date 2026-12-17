@@ -122,3 +122,50 @@ async def test_kirokuame_newer_wins(hass):
     coord2 = _coord_with(hass, {"feed": _feed_with_sokuho()}, bodies)
     await coord2.async_refresh()
     assert coord2.data["kirokuame"]["report_datetime"] == "2026-06-07T12:20:00+09:00"
+
+
+async def test_tatsumaki_regional_hold_until_valid(hass):
+    """地点を対象にした報の期限内に、同じ府県の別の地域だけの報が来ても on を保ち、イベントは流さない。"""
+    from homeassistant.core import callback
+
+    osumi = _text("tatsumaki_osumi.xml")  # 21:36 発表、22:50 まで、垂水市を含む
+    other = (_text("tatsumaki_tanegashima.xml")  # 種子島・屋久島地方だけ。時刻を後に動かす
+             .replace("2026-12-13T21:23:00+09:00", "2026-12-13T22:00:00+09:00")
+             .replace("2026-12-13T22:30:00+09:00", "2026-12-13T23:10:00+09:00"))
+    state = {"body": osumi, "now": dt.datetime(2026, 12, 13, 21, 40, tzinfo=_JST)}
+
+    async def fake_get_text(url: str) -> str:
+        if url.endswith("extra.xml"):
+            return "<feed/>"
+        return state["body"]
+
+    coord = JmaBosaiFeedCoordinator(
+        hass, session=None, office_code="460100", class20_code="4621400", scan_interval=300,
+    )
+    events = []
+    hass.bus.async_listen("jma_weather_info", callback(lambda e: events.append(e.data)))
+    entries = [{"product": "VPHW50", "url": "https://x/20261213_0_VPHW50_460100.xml",
+                "office": "460100", "updated": "x", "title": "", "content": ""}]
+    M = "custom_components.jma_weather.coordinator."
+    with patch(M + "parse_feed", return_value=entries), \
+         patch.object(coord, "_fetch_text", side_effect=fake_get_text), \
+         patch.object(coord, "_now", side_effect=lambda: state["now"]):
+        coord._last = {}  # 2 回目以降と同じ扱い（最初の取得ではイベントを流さない）
+        d1 = await coord._async_update_data()
+        assert d1["tatsumaki"]["active"] is True
+
+        state.update(body=other, now=dt.datetime(2026, 12, 13, 22, 5, tzinfo=_JST))
+        d2 = await coord._async_update_data()
+        assert d2["tatsumaki"]["active"] is True  # 21:36 の報が 22:50 まで有効
+        assert d2["tatsumaki"]["report_datetime"] == "2026-12-13T21:36:00+09:00"
+
+        state["now"] = dt.datetime(2026, 12, 13, 22, 55, tzinfo=_JST)
+        d3 = await coord._async_update_data()
+        assert d3["tatsumaki"]["active"] is False  # 期限切れ。別の地域の報（23:10 まで）では on にしない
+        await hass.async_block_till_done()
+
+    kinds = [(e["kind"], e["report_datetime"]) for e in events]
+    assert kinds == [("tatsumaki", "2026-12-13T21:36:00+09:00")]
+
+
+_JST = dt.timezone(dt.timedelta(hours=9))

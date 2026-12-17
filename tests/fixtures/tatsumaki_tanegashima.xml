@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8"?><Report xmlns="http://xml.kishou.go.jp/jmaxml1/" xmlns:jmx="http://xml.kishou.go.jp/jmaxml1/">
+  <Control>
+    <Title>竜巻注意情報</Title>
+    <DateTime>2026-12-13T12:23:00Z</DateTime>
+    <Status>通常</Status>
+    <EditorialOffice>鹿児島地方気象台</EditorialOffice>
+    <PublishingOffice>気象庁</PublishingOffice>
+  </Control>
+  <Head xmlns="http://xml.kishou.go.jp/jmaxml1/informationBasis1/">
+    <Title>鹿児島県（奄美地方を除く）気象防災速報（竜巻注意）</Title>
+    <ReportDateTime>2026-12-13T21:23:00+09:00</ReportDateTime>
+    <TargetDateTime>2026-12-13T21:23:00+09:00</TargetDateTime>
+    <ValidDateTime>2026-12-13T22:30:00+09:00</ValidDateTime>
+    <EventID />
+    <InfoType>発表</InfoType>
+    <Serial>4</Serial>
+    <InfoKind>竜巻注意情報</InfoKind>
+    <InfoKindVersion>1.0_0</InfoKindVersion>
+    <Headline>
+      <Text>種子島・屋久島地方は、竜巻などの激しい突風が発生しやすい気象状況になっています。空の様子に注意してください。雷や急な風の変化など積乱雲が近づく兆しがある場合には、頑丈な建物内に移動するなど、安全確保に努めてください。落雷、ひょう、急な強い雨にも注意してください。</Text>
+      <Information type="竜巻注意情報（発表細分）">
+        <Item>
+          <Kind>
+            <Name>竜巻注意情報</Name>
+            <Code>1</Code>
+            <Condition>発表</Condition>
+          </Kind>
+          <Areas codeType="気象情報／府県予報区・細分区域等">
+            <Area>
+              <Name>鹿児島県（奄美地方除く）</Name>
+              <Code>460100</Code>
+            </Area>
+          </Areas>
+        </Item>
+      </Information>
+      <Information type="竜巻注意情報（一次細分区域等）">
+        <Item>
+          <Kind>
+            <Name>竜巻注意情報</Name>
+            <Code>1</Code>
+            <Condition>発表</Condition>
+          </Kind>
+          <Areas codeType="気象情報／府県予報区・細分区域等">
+            <Area>
+              <Name>種子島・屋久島地方</Name>
+              <Code>460030</Code>
+            </Area>
+          </Areas>
+        </Item>
+      </Information>
+      <Information type="竜巻注意情報（市町村等をまとめた地域等）">
+        <Item>
+          <Kind>
+            <Name>竜巻注意情報</Name>
+            <Code>1</Code>
+            <Condition>発表</Condition>
+          </Kind>
+          <Areas codeType="気象情報／府県予報区・細分区域等">
+            <Area>
+              <Name>種子島地方</Name>
+              <Code>460031</Code>
+            </Area>
+          </Areas>
+        </Item>
+        <Item>
+          <Kind>
+            <Name>竜巻注意情報</Name>
+            <Code>1</Code>
+            <Condition>発表</Condition>
+          </Kind>
+          <Areas codeType="気象情報／府県予報区・細分区域等">
+            <Area>
+              <Name>屋久島地方</Name>
+              <Code>460032</Code>
+            </Area>
+          </Areas>
+        </Item>
+      </Information>
+      <Information type="竜巻注意情報（市町村等）">
+        <Item>
+          <Kind>
+            <Name>竜巻注意情報</Name>
+            <Code>1</Code>
+            <Condition>発表</Condition>
+          </Kind>
+          <Areas codeType="気象・地震・火山情報／市町村等">
+            <Area>
+              <Name>西之表市</Name>
+              <Code>4621300</Code>
+            </Area>
+          </Areas>
+        </Item>
+        <Item>
+          <Kind>
+            <Name>竜巻注意情報</Name>
+            <Code>1</Code>
+            <Condition>発表</Condition>
+          </Kind>
+          <Areas codeType="気象・地震・火山情報／市町村等">
+            <Area>
+              <Name>三島村</Name>
+              <Code>4630300</Code>
+            </Area>
+          </Areas>
+        </Item>
+        <Item>
+          <Kind>
+            <Name>竜巻注意情報</Name>
+            <Code>1</Code>
+            <Condition>発表</Condition>
+          </Kind>
+          <Areas codeType="気象・地震・火山情報／市町村等">
+            <Area>
+              <Name>中種子町</Name>
+              <Code>4650100</Code>
+            </Area>
+          </Areas>
+        </Item>
+        <Item>
+          <Kind>
+            <Name>竜巻注意情報</Name>
+            <Code>1</Code>
+            <Condition>発表</Condition>
+          </Kind>
+          <Areas codeType="気象・地震・火山情報／市町村等">
+            <Area>
+              <Name>南種子町</Name>
+              <Code>4650200</Code>
+            </Area>
+          </Areas>
+        </Item>
+        <Item>
+          <Kind>
+            <Name>竜巻注意情報</Name>
+            <Code>1</Code>
+            <Condition>発表</Condition>
+          </Kind>
+          <Areas codeType="気象・地震・火山情報／市町村等">
+            <Area>
+              <Name>屋久島町</Name>
+              <Code>4650500</Code>
+            </Area>
+          </Areas>
+        </Item>
+      </Information>
+    </Headline>
+  </Head>
+  
+</Report>

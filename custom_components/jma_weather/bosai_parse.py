@@ -123,33 +123,65 @@ def parse_doshakei(xml_text: str, class20_code: str) -> dict[str, Any]:
     }
 
 
-def parse_tatsumaki(
-    xml_text: str, office_code: str, now: dt.datetime
-) -> dict[str, Any]:
-    """竜巻注意情報。発表かつ ValidDateTime 未経過なら active。
+def _tatsumaki_areas(head: Element, type_suffix: str) -> list[tuple[str, str]] | None:
+    """竜巻注意情報の Information（type が「竜巻注意情報（<type_suffix>）」）の Area の (name, code)。
 
-    office_code は API 互換のため受け取るが、対象地域の一致判定はフィード側の
-    ファイル名 office フィルタ（coordinator が当該 office の文書のみ取得）に委譲している。
-    安全側（誤検出による失効漏れ回避）を優先し、ここでは Area の追加絞り込みはしない。
-    将来 class10/class20 レベルの精緻化のためにパラメータを保持する。
+    その Information が無ければ None（古い形式・見本）。
+    """
+    found = False
+    out: list[tuple[str, str]] = []
+    for info in _iter_local(head, "Information"):
+        if info.get("type", "") != f"竜巻注意情報（{type_suffix}）":
+            continue
+        found = True
+        for name, code in _area_codes(info):
+            if (name, code) not in out:
+                out.append((name, code))
+    return out if found else None
+
+
+def parse_tatsumaki(
+    xml_text: str, office_code: str, now: dt.datetime, class20_code: str | None = None
+) -> dict[str, Any]:
+    """竜巻注意情報。発表かつ ValidDateTime 未経過で、地点が対象なら active。
+
+    対象の判定は Head の「竜巻注意情報（市町村等）」に class20_code が載っているか
+    （targets_area）。一覧の無い電文や class20_code を渡さないときは None にして、
+    府県単位（フィードの office で絞った報）で判定する。office_code は API 互換のため受け取る。
+    target_areas は一次細分区域等の名前（例: 大隅地方）。
     """
     root = ET.fromstring(xml_text)
-    info_type = _find_text(root, "InfoType")
-    report_dt = _find_text(root, "ReportDateTime")
-    headline = _find_text(root, "Text")
-    valid_s = _find_text(root, "ValidDateTime")
+    head = _find_head(root)
+    info_type = _find_text(head, "InfoType")
+    report_dt = _find_text(head, "ReportDateTime")
+    headline = _find_text(head, "Text")
+    valid_s = _find_text(head, "ValidDateTime")
     valid = _parse_dt(valid_s)
     if valid is None:
         rep = _parse_dt(report_dt)
         if rep is not None:
             valid = rep + dt.timedelta(seconds=TATSUMAKI_FALLBACK_VALID_SEC)
-    active = (info_type == "発表") and (valid is not None) and (now < valid)
+
+    municipalities = _tatsumaki_areas(head, "市町村等")
+    targets_area: bool | None = None
+    if class20_code and municipalities is not None:
+        targets_area = class20_code in {c for _n, c in municipalities}
+    regions = _tatsumaki_areas(head, "一次細分区域等") or []
+
+    active = (
+        (info_type == "発表")
+        and (valid is not None)
+        and (now < valid)
+        and (targets_area is not False)
+    )
     return {
         "active": active,
         "info_type": info_type,
         "report_datetime": report_dt,
         "valid_until": valid.isoformat() if valid else "",
         "headline": headline,
+        "target_areas": [n for n, _c in regions],
+        "targets_area": targets_area,
     }
 
 

@@ -222,9 +222,31 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self._area_name = area_name
         # 前回の結果（イベントの比較用。None は未取得）
         self._last: dict[str, Any] | None = None
+        # 地点を対象にした最後の竜巻注意情報（同じ府県の別の地域だけの報が後に来ても、期限まで保つ）
+        self._tatsumaki_hold: dict[str, Any] | None = None
 
     def _now(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
+
+    def _select_tatsumaki(self, latest: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
+        """最新の報が地点を対象にしない（targets_area が False）とき、対象にした前の報を期限まで使う。
+
+        対象にしない報はセンサーにもイベントにも出さない（前の報が無ければ空にする）。
+        """
+        if latest.get("targets_area") is not False:
+            if latest.get("targets_area") and latest.get("active"):
+                self._tatsumaki_hold = latest
+            return latest
+        hold = self._tatsumaki_hold
+        if hold is None:
+            return {"active": False, "info_type": "", "report_datetime": "", "headline": "",
+                    "valid_until": "", "target_areas": [], "targets_area": None}
+        until = None
+        try:
+            until = dt.datetime.fromisoformat(hold.get("valid_until") or "")
+        except ValueError:
+            pass
+        return {**hold, "active": until is not None and now < until}
 
     async def _fetch_text(self, url: str) -> str:
         async with self._session.get(
@@ -253,7 +275,10 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             doshakei = {**empty, "target_areas": []}
 
         if PRODUCT_TATSUMAKI in bodies:
-            tatsumaki = parse_tatsumaki(bodies[PRODUCT_TATSUMAKI], self._office_code, now)
+            tatsumaki = self._select_tatsumaki(
+                parse_tatsumaki(bodies[PRODUCT_TATSUMAKI], self._office_code, now, self._class20_code),
+                now,
+            )
         else:
             tatsumaki = {**empty, "valid_until": ""}
 

@@ -81,3 +81,36 @@ def test_doshakei_real_data_only_warned_areas_active():
     r = parse_doshakei(body, "4730100")
     assert "国頭村" in r["target_areas"]
     assert "那覇市" not in r["target_areas"]
+
+
+_JST = dt.timezone(dt.timedelta(hours=9))
+
+
+def test_tatsumaki_targets_listed_municipality():
+    """実物（2026-12-13 21:36 鹿児島）: 大隅地方を含む報で、市町村等に載る垂水市は有効。"""
+    now = dt.datetime(2026, 12, 13, 21, 40, tzinfo=_JST)
+    r = parse_tatsumaki(_load("tatsumaki_osumi.xml"), office_code="460100", now=now, class20_code="4621400")
+    assert r["active"] is True
+    assert r["targets_area"] is True
+    assert r["target_areas"] == ["大隅地方", "種子島・屋久島地方"]
+    assert r["valid_until"].startswith("2026-12-13T22:50")
+
+
+def test_tatsumaki_other_region_is_inactive():
+    """実物（2026-12-13 21:23 鹿児島）: 種子島・屋久島地方だけの報では、大隅地方の垂水市は無効。"""
+    now = dt.datetime(2026, 12, 13, 21, 25, tzinfo=_JST)
+    r = parse_tatsumaki(_load("tatsumaki_tanegashima.xml"), office_code="460100", now=now, class20_code="4621400")
+    assert r["active"] is False
+    assert r["targets_area"] is False
+    assert r["target_areas"] == ["種子島・屋久島地方"]
+    # 同じ報で、載っている屋久島町は有効
+    r2 = parse_tatsumaki(_load("tatsumaki_tanegashima.xml"), office_code="460100", now=now, class20_code="4650500")
+    assert r2["active"] is True
+
+
+def test_tatsumaki_without_municipality_list_falls_back_to_prefecture():
+    """市町村等の一覧が無い電文は、従来どおり府県単位で有効にする。"""
+    now = dt.datetime(2026, 6, 7, 13, 0, tzinfo=_JST)
+    r = parse_tatsumaki(_load("tatsumaki_active.xml"), office_code="400000", now=now, class20_code="4012345")
+    assert r["active"] is True
+    assert r["targets_area"] is None
