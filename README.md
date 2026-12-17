@@ -25,6 +25,8 @@ It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and
 
 ## Installation
 
+Requires Home Assistant 2024.12 or later (tests run on 2026.12.2).
+
 ### HACS (custom repository)
 
 1. HACS → Integrations → ⋮ (top-right) → **Custom repositories**
