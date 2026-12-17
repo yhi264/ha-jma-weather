@@ -8,7 +8,7 @@ from .const import LEVEL_ADVISORY, LEVEL_SPECIAL, LEVEL_WARNING, PHENOMENA, kind
 
 _KIND_RANK = {LEVEL_ADVISORY: 1, LEVEL_WARNING: 2, LEVEL_SPECIAL: 3}
 _PHENOMENON_NAME = {p["group"]: p["name"] for p in PHENOMENA}
-INFO_KINDS = ("doshakei", "tatsumaki", "kirokuame")
+INFO_KINDS = ("tatsumaki", "kirokuame")
 
 
 def _strength(w: dict[str, Any]) -> tuple[int, int]:

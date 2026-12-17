@@ -17,7 +17,7 @@ from .amedas_parse import (
 )
 from .amedas_parse import distance_km as gc_km
 from .bosai_feed import parse_feed, relevant_entries
-from .bosai_parse import parse_doshakei, parse_kirokuame, parse_tatsumaki
+from .bosai_parse import parse_kirokuame, parse_tatsumaki
 from .const import (
     EVENT_KOZUI,
     KOZUI_FEED_LONG_URL,
@@ -69,7 +69,6 @@ from .const import (
     NOWCAST_TILE_URL,
     NOWCAST_TIMES_URL,
     DOMAIN,
-    PRODUCT_DOSHA,
     PRODUCT_FUKEN,
     PRODUCT_SOKUHO,
     PRODUCT_SHUYAKU,
@@ -269,11 +268,6 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         now = self._now()
         empty = {"active": False, "info_type": "", "report_datetime": "", "headline": ""}
 
-        if PRODUCT_DOSHA in bodies:
-            doshakei = parse_doshakei(bodies[PRODUCT_DOSHA], self._class20_code)
-        else:
-            doshakei = {**empty, "target_areas": []}
-
         if PRODUCT_TATSUMAKI in bodies:
             tatsumaki = self._select_tatsumaki(
                 parse_tatsumaki(bodies[PRODUCT_TATSUMAKI], self._office_code, now, self._class20_code),
@@ -291,7 +285,7 @@ class JmaBosaiFeedCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             if k.get("report_datetime") and k["report_datetime"] > (kirokuame.get("report_datetime") or ""):
                 kirokuame = k
 
-        data = {"doshakei": doshakei, "tatsumaki": tatsumaki, "kirokuame": kirokuame}
+        data = {"tatsumaki": tatsumaki, "kirokuame": kirokuame}
         for ev in diff_info(self._last, data):
             self.hass.bus.async_fire(
                 EVENT_INFO,

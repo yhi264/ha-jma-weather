@@ -1,6 +1,5 @@
 from custom_components.jma_weather.const import (
     BOSAI_FEED_URL,
-    PRODUCT_DOSHA,
     PRODUCT_TATSUMAKI,
     PRODUCT_FUKEN,
     TATSUMAKI_FALLBACK_VALID_SEC,
@@ -10,7 +9,6 @@ from custom_components.jma_weather.const import (
 
 
 def test_product_codes():
-    assert PRODUCT_DOSHA == "VXWW50"
     assert PRODUCT_TATSUMAKI == "VPHW50"
     assert PRODUCT_FUKEN == "VPFJ50"
 
@@ -25,4 +23,4 @@ def test_valid_seconds():
 
 
 def test_bosai_products_set():
-    assert set(BOSAI_PRODUCTS) == {"VXWW50", "VPHW50", "VPFJ50", "VPBS50"}
+    assert set(BOSAI_PRODUCTS) == {"VPHW50", "VPFJ50", "VPBS50"}

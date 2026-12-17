@@ -73,12 +73,11 @@ def test_multiple_groups_independent():
 
 # --- diff_info ---
 
-def _info(dosha_rdt="", dosha_type="", active=False):
+def _info(rdt="", info_type="", active=False):
     empty = {"active": False, "info_type": "", "report_datetime": "", "headline": ""}
     return {
-        "doshakei": {"active": active, "info_type": dosha_type,
-                     "report_datetime": dosha_rdt, "headline": "h", "target_areas": ["x"]},
-        "tatsumaki": {**empty, "valid_until": ""},
+        "tatsumaki": {"active": active, "info_type": info_type, "report_datetime": rdt,
+                      "headline": "h", "valid_until": "", "target_areas": ["x"]},
         "kirokuame": dict(empty),
     }
 
@@ -90,7 +89,7 @@ def test_info_first_fetch_silent():
 def test_info_new_report():
     ev = diff_info(_info(), _info(RDT, "発表", True))
     assert len(ev) == 1
-    assert ev[0]["kind"] == "doshakei" and ev[0]["active"] is True
+    assert ev[0]["kind"] == "tatsumaki" and ev[0]["active"] is True
     assert ev[0]["target_areas"] == ["x"] and ev[0]["report_datetime"] == RDT
 
 

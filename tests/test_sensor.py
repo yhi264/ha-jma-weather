@@ -14,8 +14,7 @@ _W = {"4020300": {
     "count": 2, "summary": "大雨注意報・雷注意報", "has_special_warning": False,
     "max_level": 2, "report_datetime": "2026-06-07T20:50:00+09:00",
 }}
-_BOSAI = {"doshakei": {"active": False, "info_type": "", "report_datetime": "", "headline": "", "target_areas": []},
-          "tatsumaki": {"active": False, "info_type": "", "report_datetime": "", "headline": "", "valid_until": ""},
+_BOSAI = {"tatsumaki": {"active": False, "info_type": "", "report_datetime": "", "headline": "", "valid_until": ""},
           "kirokuame": {"active": False, "info_type": "", "report_datetime": "", "headline": ""}}
 
 

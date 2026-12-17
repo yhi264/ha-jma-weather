@@ -10,7 +10,7 @@ A [Home Assistant](https://www.home-assistant.io/) custom integration that expos
 
 It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and creates, per location, an aggregate sensor (number of active warnings) plus one `binary_sensor` per phenomenon (thunderstorm, heavy rain, flood, …).
 
-> **Status: 0.11.4 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + text weather information + typhoon & volcano + designated-river flood forecasts + events).** See the roadmap below.
+> **Status: 0.12.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + text weather information + typhoon & volcano + designated-river flood forecasts + events).** See the roadmap below.
 
 ## Features
 
@@ -97,11 +97,12 @@ Options (changeable later): **update interval** in seconds (default `300` = 5 mi
 
 | entity_id suffix | Information |
 |---|---|
-| `doshakei` | Landslide warning (土砂災害警戒情報) — municipality-level |
 | `tatsumaki` | Tornado advisory (竜巻注意情報, including the eyewitness version) — (0.11.2) on only when the advisory lists your municipality (falls back to the whole prefecture if the report has no municipality list), ~1h validity. A later advisory for another part of the prefecture does not switch it off before your advisory expires |
 | `kirokuame` | Record short-time heavy rain (記録的短時間大雨情報) — prefecture-level |
 
-Attributes: `info_type`, `report_datetime`, `headline`, plus `valid_until` (tornado), `target_areas` (landslide: municipalities; tornado: primary subdivisions such as 大隅地方).
+Attributes: `info_type`, `report_datetime`, `headline`, plus `valid_until` and `target_areas` (primary subdivisions such as 大隅地方) for the tornado advisory.
+
+**0.12.0:** the `doshakei` binary sensor (土砂災害警戒情報, VXWW50) was removed — use the `dosha` warning sensor above, which covers the landslide warnings in the R06 warning feed. Existing `doshakei` entities are removed from the entity registry on the first start of 0.12.0.
 
 ## Events (0.3.0)
 
@@ -121,7 +122,7 @@ Fired once per location × phenomenon when something changes (not on an unchange
 
 ### `jma_weather_info` — a new disaster-prevention report
 
-Fired once for each new landslide warning, tornado advisory, or record short-time heavy rain report (including clearing reports). Tornado advisories that do not list your municipality are not fired. Keys: `kind` (`doshakei` / `tatsumaki` / `kirokuame`), `class20_code`, `area_name`, `active`, `info_type`, `headline`, `report_datetime`, plus the same extras as the sensor attributes above.
+Fired once for each new tornado advisory or record short-time heavy rain report. Tornado advisories that do not list your municipality are not fired. Keys: `kind` (`tatsumaki` / `kirokuame`; `doshakei` until 0.11.x), `class20_code`, `area_name`, `active`, `info_type`, `headline`, `report_datetime`, plus the same extras as the sensor attributes above.
 
 ```yaml
 automation:

@@ -119,12 +119,12 @@ PHENOMENA: list[dict] = [
 # --- Phase 2b: 防災気象情報 ---
 BOSAI_FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/extra.xml"
 
-PRODUCT_DOSHA = "VXWW50"       # 土砂災害警戒情報
 PRODUCT_TATSUMAKI = "VPHW50"   # 竜巻注意情報
 PRODUCT_TATSUMAKI_WITNESS = "VPHW51"  # 竜巻注意情報（目撃情報付き）。VPHW50 と同じ枠で扱う
 PRODUCT_FUKEN = "VPFJ50"       # 府県気象情報（記録的短時間大雨情報を含む。旧形式）
 PRODUCT_SOKUHO = "VPBS50"      # 府県気象防災速報（新形式。線状降水帯・記録的短時間大雨など）
-BOSAI_PRODUCTS = (PRODUCT_DOSHA, PRODUCT_TATSUMAKI, PRODUCT_FUKEN, PRODUCT_SOKUHO)
+# 土砂災害警戒情報（VXWW50）は 0.12.0 で外した（警報の dosha と重なる）
+BOSAI_PRODUCTS = (PRODUCT_TATSUMAKI, PRODUCT_FUKEN, PRODUCT_SOKUHO)
 
 # 取消電文の無い瞬間情報の失効秒数
 TATSUMAKI_FALLBACK_VALID_SEC = 3600  # ValidDateTime 欠落時のフォールバック

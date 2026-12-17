@@ -10,7 +10,6 @@ from custom_components.jma_weather.const import (
 _WARN = {"warnings": [], "count": 0, "summary": "なし",
          "has_special_warning": False, "report_datetime": "", "area_found": True}
 _BOSAI = {
-    "doshakei": {"active": False, "info_type": "", "report_datetime": "", "headline": "", "target_areas": []},
     "tatsumaki": {"active": False, "info_type": "", "report_datetime": "", "headline": "", "valid_until": ""},
     "kirokuame": {"active": False, "info_type": "", "report_datetime": "", "headline": ""},
 }

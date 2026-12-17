@@ -17,7 +17,6 @@ def _text(name):
 async def test_bosai_coordinator_builds_states(hass):
     feed = _text("extra_min.xml")
     bodies = {
-        "VXWW50": _text("doshakei_active.xml"),
         "VPHW50": _text("tatsumaki_active.xml"),
         "VPFJ50": _text("fuken_kiroku.xml"),
     }
@@ -39,7 +38,7 @@ async def test_bosai_coordinator_builds_states(hass):
          patch.object(coord, "_now", return_value=fixed_now):
         data = await coord._async_update_data()
 
-    assert data["doshakei"]["active"] is True
+    assert "doshakei" not in data
     assert data["tatsumaki"]["active"] is True
     assert data["kirokuame"]["active"] is True
 
@@ -97,7 +96,7 @@ def _coord_with(hass, feed_ref, bodies):
 async def test_kirokuame_from_sokuho(hass):
     from pytest_homeassistant.common import async_capture_events
     events = async_capture_events(hass, "jma_weather_info")
-    bodies = {"VXWW50": _text("doshakei_active.xml"), "VPHW50": _text("tatsumaki_active.xml"),
+    bodies = {"VPHW50": _text("tatsumaki_active.xml"),
               "VPFJ50": _text("fuken_normal.xml"), "VPBS50": _sokuho_kiroku()}
     ref = {"feed": _text("extra_min.xml")}
     coord = _coord_with(hass, ref, bodies)
@@ -113,7 +112,7 @@ async def test_kirokuame_from_sokuho(hass):
 
 
 async def test_kirokuame_newer_wins(hass):
-    bodies = {"VXWW50": _text("doshakei_active.xml"), "VPHW50": _text("tatsumaki_active.xml"),
+    bodies = {"VPHW50": _text("tatsumaki_active.xml"),
               "VPFJ50": _text("fuken_kiroku.xml"), "VPBS50": _sokuho_kiroku("2026-06-07T12:30:00+09:00")}
     coord = _coord_with(hass, {"feed": _feed_with_sokuho()}, bodies)
     await coord.async_refresh()

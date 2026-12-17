@@ -21,7 +21,6 @@ async def test_setup_and_unload(hass):
     entry.add_to_hass(hass)
 
     _BOSAI = {
-        "doshakei": {"active": False, "info_type": "", "report_datetime": "", "headline": "", "target_areas": []},
         "tatsumaki": {"active": False, "info_type": "", "report_datetime": "", "headline": "", "valid_until": ""},
         "kirokuame": {"active": False, "info_type": "", "report_datetime": "", "headline": ""},
     }

@@ -11,8 +11,7 @@ _W = {"4020300": {"warnings": [], "count": 0, "summary": "なし",
                   "has_special_warning": False, "max_level": None, "report_datetime": ""},
       "4420600": {"warnings": [], "count": 0, "summary": "なし",
                   "has_special_warning": False, "max_level": None, "report_datetime": ""}}
-_BOSAI = {"doshakei": {"active": False, "info_type": "", "report_datetime": "", "headline": "", "target_areas": []},
-          "tatsumaki": {"active": False, "info_type": "", "report_datetime": "", "headline": "", "valid_until": ""},
+_BOSAI = {"tatsumaki": {"active": False, "info_type": "", "report_datetime": "", "headline": "", "valid_until": ""},
           "kirokuame": {"active": False, "info_type": "", "report_datetime": "", "headline": ""}}
 
 

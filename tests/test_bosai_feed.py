@@ -20,7 +20,7 @@ def test_relevant_entries_filters_office_and_product():
     entries = parse_feed(FEED)
     rel = relevant_entries(entries, office_code="400000")
     products = {e["product"] for e in rel}
-    assert products == {"VXWW50", "VPHW50", "VPFJ50"}
+    assert products == {"VPHW50", "VPFJ50"}  # VXWW50 (doshakei) is no longer fetched
     assert all(e["office"] == "400000" for e in rel)
 
 

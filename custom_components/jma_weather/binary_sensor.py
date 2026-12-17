@@ -20,9 +20,8 @@ from .typhoon_volcano_entities import JmaAshfallBinarySensor, JmaTyphoonStormBin
 _LEVEL_RANK = {"特別警報": 3, "警報": 2, "注意報": 1}
 
 
-# 防災情報3種の定義: (group, 表示名, coordinator data キー)
+# 防災情報の定義: (group, 表示名, coordinator data キー)。土砂災害警戒情報は 0.12.0 で外した（警報の dosha と重なる）
 _BOSAI_SENSORS = [
-    ("doshakei", "土砂災害警戒情報", "doshakei"),
     ("tatsumaki", "竜巻注意情報", "tatsumaki"),
     ("kirokuame", "記録的短時間大雨情報", "kirokuame"),
 ]
