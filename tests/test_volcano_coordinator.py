@@ -1,6 +1,6 @@
 """火山のコーディネーター（JmaVolcanoCoordinator）の試験。一覧は 12/10 の実物、報は気象庁の見本。"""
 from homeassistant.config_entries import ConfigEntryState
-from pytest_homeassistant_custom_component.common import async_capture_events
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.jma_weather.const import EVENT_VOLCANO
 from custom_components.jma_weather.coordinator import JmaVolcanoCoordinator

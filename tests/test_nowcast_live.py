@@ -24,7 +24,7 @@ def real_network():
     socket.socket.connect = pytest_socket._true_connect
     pytest_socket.enable_socket()
     try:
-        from pytest_homeassistant_custom_component import plugins as _ha_plugins
+        from pytest_homeassistant import plugins as _ha_plugins
         socket.getaddrinfo = _ha_plugins._real_getaddrinfo
     except (ImportError, AttributeError):
         pass

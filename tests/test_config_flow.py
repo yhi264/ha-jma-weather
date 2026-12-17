@@ -44,7 +44,7 @@ async def test_full_flow(hass):
 
 
 async def test_duplicate_aborts(hass):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
     MockConfigEntry(domain=DOMAIN, unique_id="4020300", data={}).add_to_hass(hass)
     with patch("custom_components.jma_weather.config_flow.fetch_area", return_value=AREA), \
          patch("custom_components.jma_weather.config_flow._test_warning", return_value=True):
@@ -57,7 +57,7 @@ async def test_duplicate_aborts(hass):
 
 async def test_options_flow(hass):
     from unittest.mock import patch
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
     from custom_components.jma_weather.const import CONF_SCAN_INTERVAL
 
     entry = MockConfigEntry(
@@ -83,7 +83,7 @@ async def test_options_flow(hass):
 
 
 def _options_entry(hass, options=None):
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
     entry = MockConfigEntry(
         domain=DOMAIN, unique_id="4420100",
         data={CONF_OFFICE: "440000", CONF_CLASS20: "4420100",

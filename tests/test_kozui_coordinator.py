@@ -1,7 +1,7 @@
 """指定河川洪水予報のコーディネーター（JmaKozuiCoordinator）の試験。電文は 12/6 の本番の写し。"""
 import datetime as dt
 
-from pytest_homeassistant_custom_component.common import async_capture_events
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.jma_weather.const import EVENT_KOZUI
 from custom_components.jma_weather.coordinator import JmaKozuiCoordinator

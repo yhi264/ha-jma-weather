@@ -41,7 +41,7 @@ async def test_live_feed_parses():
 
     # Restore real getaddrinfo captured by the HA plugin.
     try:
-        from pytest_homeassistant_custom_component import plugins as _ha_plugins
+        from pytest_homeassistant import plugins as _ha_plugins
         _real_getaddrinfo = _ha_plugins._real_getaddrinfo
         socket.getaddrinfo = _real_getaddrinfo  # type: ignore[assignment]
     except (ImportError, AttributeError):

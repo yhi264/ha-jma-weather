@@ -7,7 +7,7 @@ import re
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntryState
-from pytest_homeassistant_custom_component.common import async_capture_events
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.jma_weather.const import (
     AMEDAS_TABLE_URL, EVENT_AMEDAS, FORECAST_AREA_URL,

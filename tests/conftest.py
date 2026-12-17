@@ -7,8 +7,6 @@ import pytest
 # custom_components/ を import パスに追加
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-pytest_plugins = ["pytest_homeassistant_custom_component"]
-
 # patch の対象を、HA の試験用の custom_components より先にこのリポジトリのもので読み込んでおく
 import custom_components.jma_weather.coordinator  # noqa: E402,F401
 
@@ -54,7 +52,7 @@ def setup_forecast_entry(hass):
     from unittest.mock import patch
 
     from homeassistant.helpers.update_coordinator import UpdateFailed
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.jma_weather.const import (
         CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_OFFICE, DOMAIN,
@@ -121,7 +119,7 @@ def setup_amedas_entry(hass):
     from unittest.mock import patch
 
     from homeassistant.helpers.update_coordinator import UpdateFailed
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.jma_weather.const import (
         AMEDAS_TABLE_URL, CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_OFFICE, DOMAIN,
@@ -208,7 +206,7 @@ def setup_nowcast_entry(hass):
 
     from homeassistant.helpers.update_coordinator import UpdateFailed
     from nowcast_fake import OITA, Fake
-    from pytest_homeassistant_custom_component.common import MockConfigEntry
+    from pytest_homeassistant.common import MockConfigEntry
 
     from custom_components.jma_weather.const import (
         CONF_AREA_NAME, CONF_CLASS10, CONF_CLASS20, CONF_OFFICE, DOMAIN,

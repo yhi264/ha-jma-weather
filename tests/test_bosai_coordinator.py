@@ -95,7 +95,7 @@ def _coord_with(hass, feed_ref, bodies):
 
 
 async def test_kirokuame_from_sokuho(hass):
-    from pytest_homeassistant_custom_component.common import async_capture_events
+    from pytest_homeassistant.common import async_capture_events
     events = async_capture_events(hass, "jma_weather_info")
     bodies = {"VXWW50": _text("doshakei_active.xml"), "VPHW50": _text("tatsumaki_active.xml"),
               "VPFJ50": _text("fuken_normal.xml"), "VPBS50": _sokuho_kiroku()}

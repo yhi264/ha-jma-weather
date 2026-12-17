@@ -3,7 +3,7 @@ import datetime as dt
 import logging
 
 from homeassistant.config_entries import ConfigEntryState
-from pytest_homeassistant_custom_component.common import async_capture_events
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.jma_weather.const import EVENT_KIKIKURU
 from custom_components.jma_weather.coordinator import JmaKikikuruCoordinator

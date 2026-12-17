@@ -1,7 +1,7 @@
 import pathlib
 from unittest.mock import patch
 
-from pytest_homeassistant_custom_component.common import async_capture_events
+from pytest_homeassistant.common import async_capture_events
 
 from custom_components.jma_weather.coordinator import JmaBosaiFeedCoordinator
 
