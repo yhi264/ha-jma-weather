@@ -2,6 +2,7 @@
   "domain": "jma_weather",
   "name": "JMA Weather (気象庁)",
   "after_dependencies": [],
+  "categories": ["weather_alerts"],
   "codeowners": ["@yhi264"],
   "config_flow": true,
   "dependencies": [],
