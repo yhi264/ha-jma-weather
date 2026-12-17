@@ -30,6 +30,7 @@ def test_parse_vptw_storm():
     assert tc["name"] == "TALIM"
     assert tc["name_kana"] == "タリム"
     assert tc["typhoon_class"] == "台風(TY)"
+    assert tc["analysis_time"] == dt.datetime(2017, 9, 13, 21, 0, tzinfo=JST)
     assert tc["center"] == (25.5, 125.5)
     assert tc["pressure"] == 950
     assert tc["max_wind"] == 45
@@ -118,3 +119,18 @@ def test_vpta_class15_fallback():
     assert prob_for(v, ["400041", "400040"]) == {"24h": 0, "5d": 97}
     assert prob_for(v, ["999999", "440010"]) == {"24h": 0, "5d": 94}
     assert prob_for(v, ["999999"]) is None
+
+
+def test_warning_area_eta_band_from_analysis():
+    t0 = dt.datetime(2026, 9, 1, 9, 0, tzinfo=JST)  # synthetic
+    t1 = t0 + dt.timedelta(hours=24)
+    tc = {
+        "center": (30.0, 130.0),
+        "storm": [{"direction": "全域", "radius_km": 100.0}],
+        "analysis_time": t0,
+        "forecasts": [{"time": t1, "center": (30.0, 136.0), "warning": [{"direction": "全域", "radius_km": 100.0}]}],
+    }
+    # 80 km north of the midpoint: inside neither circle, inside the band
+    assert warning_area_eta(tc, (30.0 + 80 / 111.32, 133.0)) == t0
+    assert warning_area_eta(tc, (30.0 + 150 / 111.32, 133.0)) is None
+    assert warning_area_eta({**tc, "storm": None}, (30.0 + 80 / 111.32, 133.0)) is None

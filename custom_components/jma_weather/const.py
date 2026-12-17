@@ -1,6 +1,8 @@
 """Constants for the JMA Weather integration."""
 from __future__ import annotations
 
+import re
+
 DOMAIN = "jma_weather"
 
 DEFAULT_SCAN_INTERVAL = 300  # 秒（警報）
@@ -202,11 +204,12 @@ TYPHOON_FEED_URLS = (
     FEED_EXTRA_LONG_URL,
     "https://www.data.jma.go.jp/developer/xml/feed/other_l.xml",
 )
-TYPHOON_PRODUCTS = ("VPTW60", "VPTW61", "VPTW62")
+TYPHOON_PRODUCT_RE = re.compile(r"^VPTW6\d$")  # VPTW60〜VPTW69（62 の先も受ける）
 PRODUCT_TYPHOON_PROB = "VPTA50"
 TYPHOON_SCAN_INTERVAL = 600
 TYPHOON_FEED_TTL = FEED_TTL
 TYPHOON_MAX_AGE_H = 12
+TYPHOON_PROB_MAX_AGE_H = 12  # 確率の報は本文の発表時刻がこれより古ければ捨てる
 EVENT_TYPHOON = "jma_weather_typhoon"
 
 # --- G: 火山 ---

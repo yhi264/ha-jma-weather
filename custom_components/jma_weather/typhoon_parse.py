@@ -110,7 +110,7 @@ def parse_vptw(xml_text: str) -> dict[str, Any]:
         "serial": _text(head, "Serial"),
         "number": "", "name": "", "name_kana": "", "remark": "", "typhoon_class": "",
         "center": None, "pressure": None, "max_wind": None, "location": "",
-        "storm": None, "forecasts": [],
+        "storm": None, "analysis_time": None, "forecasts": [],
     }
     for info in root.iter():
         if _local(info.tag) != "MeteorologicalInfo":
@@ -120,6 +120,7 @@ def parse_vptw(xml_text: str) -> dict[str, Any]:
             continue
         typ = dte.get("type") or ""
         if typ == "実況":
+            out["analysis_time"] = _parse_dt((dte.text or "").strip())
             name_part = _first(info, "TyphoonNamePart")
             out["number"] = _text(name_part, "Number")
             out["name"] = _text(name_part, "Name")
@@ -238,8 +239,19 @@ def _seg(point: LatLon, a: LatLon, b: LatLon) -> tuple[float, float]:
 
 
 def warning_area_eta(tc: dict, point: LatLon) -> dt.datetime | None:
-    """予報の暴風警戒域（円と、続く 2 つの円を結ぶ帯）に地点が最初に入る予報の時刻。"""
+    """予報の暴風警戒域（円と、続く 2 つの円を結ぶ帯）に地点が最初に入る予報の時刻。
+
+    実況の暴風域から最初の予報円の暴風警戒域までの帯も見る（当たれば実況の時刻。円そのものは in_storm が見る）。
+    """
     fcs = [f for f in tc.get("forecasts") or [] if f.get("center")]
+    c0, storm, t0 = tc.get("center"), tc.get("storm"), tc.get("analysis_time")
+    if c0 and storm and t0 and fcs and fcs[0].get("warning"):
+        f = fcs[0]
+        d, t = _seg(point, c0, f["center"])
+        r1 = radius_toward(storm, _bearing(c0, point))
+        r2 = radius_toward(f["warning"], _bearing(f["center"], point))
+        if d <= r1 + (r2 - r1) * t:
+            return t0
     for i, f in enumerate(fcs):
         if f.get("warning"):
             r = radius_toward(f["warning"], _bearing(f["center"], point))

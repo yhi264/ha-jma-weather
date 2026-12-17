@@ -234,6 +234,8 @@ async def async_unload_entry(hass: HomeAssistant, entry: JmaConfigEntry) -> bool
                 hass.data[DOMAIN].pop("tile_locks", None)
                 hass.data[DOMAIN].pop("fresh", None)
                 hass.data[DOMAIN].pop("fresh_locks", None)
+                hass.data[DOMAIN].pop("bad_reports", None)
+                hass.data[DOMAIN].pop("bad_report_counts", None)
     return unloaded
 
 

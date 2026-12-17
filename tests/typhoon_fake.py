@@ -12,7 +12,7 @@ STORM = (FX / "vptw60_storm.xml").read_text()  # TC1725 TALIM、実況 +25.5+125
 TD = (FX / "vptw_td.xml").read_text()          # TC1725 熱帯低気圧（台風発生予想）
 TS = (FX / "vptw_ts.xml").read_text()          # TC1725 台風(TS)
 ENDED = (FX / "vptw_ended.xml").read_text()    # TC1725 温帯低気圧化
-VPTA = (FX / "vpta50_min.xml").read_text()     # TC2001
+_VPTA_RAW = (FX / "vpta50_min.xml").read_text()  # TC2001（発表時刻は 2021 年のまま）
 EXTRA = "https://www.data.jma.go.jp/developer/xml/feed/extra_l.xml"
 OTHER = "https://www.data.jma.go.jp/developer/xml/feed/other_l.xml"
 # 試験用の area.json。class20 4420100 の class15 を、確率の固定データにある 440020 にしてある（class15 が class10 より先に引かれることを確かめるため）
@@ -21,6 +21,10 @@ AREA = {"class20s": {"4420100": {"parent": "440020"}}, "class15s": {"440020": {"
 
 def _iso(t: dt.datetime) -> str:
     return t.isoformat()
+
+
+# the sample's own ReportDateTime is years old; rewrite it to one hour before NOW so it is not dropped as stale
+VPTA = _VPTA_RAW.replace("2021-03-19T16:55:00+09:00", _iso(NOW - dt.timedelta(hours=1)))
 
 
 def body(src: str, report: dt.datetime, event_id: str | None = None, center=None, fc0=None) -> str:

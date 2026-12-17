@@ -1,5 +1,7 @@
 """台風のコーディネーター（JmaTyphoonCoordinator）の試験。報は気象庁の見本を、中心と時刻を書き換えて使う。"""
 import datetime as dt
+import logging
+import re
 
 from homeassistant.config_entries import ConfigEntryState
 from pytest_homeassistant.common import async_capture_events
@@ -7,7 +9,7 @@ from pytest_homeassistant.common import async_capture_events
 from custom_components.jma_weather.const import EVENT_TYPHOON
 from custom_components.jma_weather.coordinator import JmaTyphoonCoordinator
 
-from typhoon_fake import ENDED, NOW, OITA, OTHER, STORM, TD, TS, VPTA, TyphoonFake, body
+from typhoon_fake import ENDED, EXTRA, NOW, OITA, OTHER, STORM, TD, TS, VPTA, TyphoonFake, body
 
 H = dt.timedelta(hours=1)
 NEAR = (33.3, 131.7)       # 大分市役所から約 10 km（暴風域 150 km の中）
@@ -89,19 +91,23 @@ async def test_two_typhoons_one_ended(hass):
     fake = TyphoonFake()
     fake.add("VPTW60", body(STORM, NOW - H, event_id="TC2610", center=NEAR))
     fake.add("VPTW61", body(STORM, NOW - H, event_id="TC2611", center=FAR))
-    fake.add("VPTA50", VPTA.replace("<EventID>TC2001</EventID>", "<EventID>TC2610</EventID>"))
-    fake.add("VPTA50", VPTA.replace("<EventID>TC2001</EventID>", "<EventID>TC2611</EventID>"))
+    vp = VPTA.replace("<EventID>TC2001</EventID>", "<EventID>TC2610</EventID>")
+    fake.add("VPTA50", vp)
+    fake.add("VPTA50", re.sub(r'(unit="%">)\d+', r"\g<1>50", vp).replace("TC2610", "TC2611"))  # every value 50
     now = {"now": NOW}
     c = _coord(hass, fake, now)
     await _run(hass, c)
     assert {t["event_id"] for t in c.data["typhoons"]} == {"TC2610", "TC2611"}
-    assert c.data["prob_5d"] == 96  # class15 440020（試験用の area）の値
+    assert c.data["prob_5d"] == 96  # max over typhoons; class15 440020（試験用の area）の値
+    assert c.data["prob_24h"] == 50
+    assert c.data["prob_by_typhoon"]["TC2611"] == {"24h": 50, "5d": 50}
     assert set(c.data["prob_by_typhoon"]) == {"TC2610", "TC2611"}
     fake.add("VPTW60", body(ENDED, NOW, event_id="TC2610"))  # 近い方が温帯低気圧に
     await _run(hass, c)
     assert [t["event_id"] for t in c.data["typhoons"]] == ["TC2611"]
     assert c.data["nearest"]["event_id"] == "TC2611"
     assert set(c.data["prob_by_typhoon"]) == {"TC2611"}
+    assert c.data["prob_5d"] == 50
     assert c.data["in_storm"] is False
 
 
@@ -145,7 +151,8 @@ async def test_warning_area_event_once(hass):
     await _run(hass, c)
     wa = [e.data for e in events if e.data["kind"] == "warning_area"]
     assert len(wa) == 1
-    assert wa[0]["eta"] == "2017-09-14T00:00:00+09:00"
+    # the band from the analysed storm area to the first forecast circle now reaches the point: eta is the analysis time
+    assert wa[0]["eta"] == "2017-09-13T21:00:00+09:00"
 
 
 async def test_no_event_after_failure(hass):
@@ -242,9 +249,82 @@ async def test_vpta_newest_only(hass):
     fake.add("VPTW60", body(STORM, NOW - H, center=FAR))
     vp = VPTA.replace("<EventID>TC2001</EventID>", "<EventID>TC1725</EventID>")
     older = fake.add("VPTA50", vp, when=NOW - 3 * H)
-    newer = fake.add("VPTA50", vp.replace("2021-03-19T16:55:00+09:00", "2021-03-19T19:55:00+09:00"), when=NOW - H)
+    newer = fake.add("VPTA50", vp.replace((NOW - H).isoformat(), (NOW - H / 2).isoformat()), when=NOW - H)
     now = {"now": NOW}
     c = _coord(hass, fake, now)
     await _run(hass, c)
     assert newer in fake.calls and older not in fake.calls
     assert c.data["prob_5d"] == 96
+
+
+async def test_vptw63_accepted(hass):
+    fake = TyphoonFake()
+    fake.add("VPTW63", body(STORM, NOW - H, event_id="TC2612", center=FAR))
+    c = _coord(hass, fake, {"now": NOW})
+    await _run(hass, c)
+    assert [t["event_id"] for t in c.data["typhoons"]] == ["TC2612"]
+
+
+async def test_correction_same_time_wins_across_feeds(hass):
+    """同じ発表時刻なら、フィードの updated が新しい方（訂正報）を採る。フィードを入れ替えても同じ。"""
+    orig = body(STORM, NOW - H, center=FAR)
+    corr = body(STORM, NOW - H, center=NEAR).replace("<InfoType>発表</InfoType>", "<InfoType>訂正</InfoType>")
+    for first, second in ((EXTRA, OTHER), (OTHER, EXTRA)):
+        fake = TyphoonFake()
+        fake.add("VPTW60", orig, feed=first, when=NOW - H)
+        fake.add("VPTW60", corr, feed=second, when=NOW - H + dt.timedelta(minutes=5))
+        c = _coord(hass, fake, {"now": NOW})
+        await _run(hass, c)
+        assert c.data["typhoons"][0]["center"] == NEAR
+
+
+async def test_stale_vpta_dropped_by_report_time(hass):
+    """フィードには新しく載っていても、本文の発表時刻が 12 時間より前の確率は捨てる。"""
+    fake = TyphoonFake()
+    fake.add("VPTW60", body(STORM, NOW - H, center=FAR))
+    fake.add("VPTA50", body(VPTA, NOW - 13 * H).replace("TC2001", "TC1725"), when=NOW - H)
+    c = _coord(hass, fake, {"now": NOW})
+    await _run(hass, c)
+    assert c.data["prob_5d"] == 0 and c.data["prob_by_typhoon"] == {}
+
+
+async def test_unparsable_vpta_time_dropped(hass):
+    fake = TyphoonFake()
+    fake.add("VPTW60", body(STORM, NOW - H, center=FAR))
+    vp = VPTA.replace("TC2001", "TC1725").replace((NOW - H).isoformat(), "garbage")
+    fake.add("VPTA50", vp, when=NOW - H)
+    c = _coord(hass, fake, {"now": NOW})
+    await _run(hass, c)
+    assert c.data["prob_by_typhoon"] == {}
+
+
+async def test_bad_report_warned_once_not_refetched(hass, caplog):
+    fake = TyphoonFake()
+    u = fake.add("VPTW60", "<not xml")
+    c = _coord(hass, fake, {"now": NOW})
+    with caplog.at_level(logging.WARNING):
+        for _ in range(3):
+            await _run(hass, c)
+    warns = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warns) == 1 and u.rsplit("/", 1)[-1] in warns[0].getMessage()
+    assert fake.calls.count(u) <= 2
+    assert u in hass.data["jma_weather"]["bad_reports"]
+    fake.items.clear()  # leaves the feed -> pruned
+    await _run(hass, c)
+    assert u not in hass.data["jma_weather"]["bad_reports"]
+
+
+async def test_repeated_fetch_failure_warned_once(hass, caplog):
+    fake = TyphoonFake()
+    u = fake.add("VPTW60", body(STORM, NOW - H, center=FAR))
+    fake.fail_bodies.add(u)
+    c = _coord(hass, fake, {"now": NOW})
+    with caplog.at_level(logging.WARNING):
+        for _ in range(5):
+            await _run(hass, c)
+    warns = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert len(warns) == 1 and u.rsplit("/", 1)[-1] in warns[0].getMessage()
+    assert u not in hass.data["jma_weather"].get("bad_reports", set())
+    fake.fail_bodies.clear()
+    await _run(hass, c)
+    assert c.data["typhoons"]  # fetch errors are retried

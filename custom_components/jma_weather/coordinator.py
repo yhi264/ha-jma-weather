@@ -42,7 +42,8 @@ from .const import (
     FEED_TTL,
     TYPHOON_FEED_URLS,
     TYPHOON_MAX_AGE_H,
-    TYPHOON_PRODUCTS,
+    TYPHOON_PRODUCT_RE,
+    TYPHOON_PROB_MAX_AGE_H,
     TYPHOON_SCAN_INTERVAL,
     AMEDAS_AUTO,
     AMEDAS_LATEST_URL,
@@ -112,7 +113,14 @@ from .volcano_parse import (
     volcano_points,
     watched_volcanoes,
 )
-from .failures import FailureLog
+from .failures import (
+    FETCH_ERRORS,
+    PARSE_ERRORS,
+    FailureLog,
+    is_bad_report,
+    note_parse_failure,
+    prune_bad_reports,
+)
 from .events import diff_info, diff_warnings, is_older, merge_info_last
 from .forecast_events import diff_days
 from .forecast_parse import carry_over, parse_forecast, parse_overview, resolve_areas
@@ -1319,6 +1327,9 @@ async def _feed_entries(
     return await async_get_fresh(hass, url + "#entries", fetch, ttl)
 
 
+_TYPHOON_REPORT_RE = re.compile(r"_(VPTW6\d|VPTA50)_")  # file names this coordinator owns in bad_reports
+
+
 class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, Any]]):
     """地点ごとの台風（暴風域に入る確率・最も近い台風・暴風域）。変化で jma_weather_typhoon を流す。"""
 
@@ -1353,6 +1364,8 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         self._eta: dict[str, bool] = {}  # event_id -> warning area covered the point
         self._storm: bool | None = None
         self._suppressed: set[str] = set()  # report URLs seen while events were suppressed
+        self._prob_max_age = timedelta(hours=TYPHOON_PROB_MAX_AGE_H)
+        self._fetch_failures = FailureLog(_LOGGER, warn_after=3, give_up_after=None)
 
     def _now(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
@@ -1379,12 +1392,33 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         return data
 
     async def _parsed(self, url: str, parse) -> dict | None:
-        """報の本文を解析して地点の間で共有する（報は変わらない）。失敗はその報だけ飛ばす。"""
-        try:
-            return await _shared_report(self.hass, url, self._fetch_text, parse)
-        except Exception as err:  # noqa: BLE001
-            _LOGGER.debug("typhoon report %s failed: %s", url.rsplit("/", 1)[-1], type(err).__name__)
+        """報の本文を解析して地点の間で共有する（報は変わらない）。失敗はその報だけ飛ばす。
+
+        解析の失敗は永続とみなし、2 回で bad_reports に入れて取らない。取得の失敗は次の回に取り直し、3 回続けば警告する。
+        """
+        if is_bad_report(self.hass, url):
             return None
+        name = url.rsplit("/", 1)[-1]
+        try:
+            v = await _shared_report(self.hass, url, self._fetch_text, parse)
+        except PARSE_ERRORS as err:
+            _LOGGER.debug("typhoon report %s unparsable: %s", name, type(err).__name__)
+            note_parse_failure(self.hass, _LOGGER, url, name)
+            return None
+        except FETCH_ERRORS as err:
+            _LOGGER.debug("typhoon report %s failed: %s", name, type(err).__name__)
+            self._fetch_failures.failed(url, name)
+            return None
+        except Exception as err:  # noqa: BLE001
+            _LOGGER.debug("typhoon report %s failed: %s", name, type(err).__name__)
+            return None
+        self._fetch_failures.ok(url)
+        return v
+
+    def _prob_fresh(self, v: dict, now: dt.datetime) -> bool:
+        """確率の報の本文の発表時刻が古すぎる・読めないなら False。"""
+        t = _feed_time(v.get("report_datetime") or "")
+        return t is not None and t.tzinfo is not None and t >= now - self._prob_max_age
 
     async def _codes(self) -> list[str]:
         if not self._class15_known:
@@ -1402,7 +1436,7 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         entries: dict[str, dict] = {}
         for feed_url in TYPHOON_FEED_URLS:
             for e in await _feed_entries(self.hass, self._session, feed_url, self._feed_ttl, self._fetch_text):
-                if e["product"] not in TYPHOON_PRODUCTS and e["product"] != PRODUCT_TYPHOON_PROB:
+                if not TYPHOON_PRODUCT_RE.match(e["product"]) and e["product"] != PRODUCT_TYPHOON_PROB:
                     continue
                 t = _feed_time(e["updated"])
                 if t is not None and t < oldest:  # an older report means the typhoon has ended anyway
@@ -1412,13 +1446,20 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         if not emit:  # reports present while events are suppressed never fire later
             self._suppressed |= set(entries)
         self._suppressed &= set(entries)
+        self._fetch_failures.prune(set(entries))
+        prune_bad_reports(self.hass, set(entries), _TYPHOON_REPORT_RE)
         latest: dict[str, dict] = {}
         for url, e in entries.items():
             if e["product"] == PRODUCT_TYPHOON_PROB:
                 continue
             tc = await self._parsed(url, parse_vptw)
-            if tc and tc["event_id"] and tc["report_datetime"] > (latest.get(tc["event_id"]) or {}).get("report_datetime", ""):
-                latest[tc["event_id"]] = {**tc, "url": url}
+            if not (tc and tc["event_id"]):
+                continue
+            # same ReportDateTime in both feeds (a correction): the later Atom `updated` wins
+            key = (tc["report_datetime"], e["updated"])
+            cur = latest.get(tc["event_id"])
+            if cur is None or key > (cur["report_datetime"], cur["updated"]):
+                latest[tc["event_id"]] = {**tc, "url": url, "updated": e["updated"]}
         active = {eid: tc for eid, tc in latest.items() if not tc_is_ended(tc, now, TYPHOON_MAX_AGE_H)}
         # probability reports are large: newest first, and stop once every active typhoon has one
         probs: dict[str, dict] = {}
@@ -1428,7 +1469,7 @@ class JmaTyphoonCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
             if set(active) <= set(probs):
                 break
             v = await self._parsed(e["url"], parse_vpta)
-            if v and v["event_id"] and v["event_id"] not in probs:
+            if v and v["event_id"] and v["event_id"] not in probs and self._prob_fresh(v, now):
                 probs[v["event_id"]] = v
 
         try:
