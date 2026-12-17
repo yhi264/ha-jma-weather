@@ -133,6 +133,7 @@ BOSAI_PRODUCTS = (PRODUCT_TATSUMAKI, PRODUCT_FUKEN, PRODUCT_SOKUHO)
 # 取消電文の無い瞬間情報の失効秒数
 TATSUMAKI_FALLBACK_VALID_SEC = 3600  # ValidDateTime 欠落時のフォールバック
 KIROKU_AME_VALID_SEC = 3600          # 記録的短時間大雨情報の自動失効
+KIROKU_DEDUP_SEC = 600               # 新旧の形式で同じ記録的短時間大雨を 1 回にまとめる発表時刻の差
 
 # --- Phase 2a-v2: 警報・注意報 R06 集約通報 ---
 WARNING_FEED_URL = "https://www.data.jma.go.jp/developer/xml/feed/regular.xml"

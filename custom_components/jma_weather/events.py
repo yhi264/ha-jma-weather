@@ -4,7 +4,7 @@ from __future__ import annotations
 import datetime as dt
 from typing import Any
 
-from .const import LEVEL_ADVISORY, LEVEL_SPECIAL, LEVEL_WARNING, PHENOMENA, kind_of, phenomenon_of
+from .const import KIROKU_DEDUP_SEC, LEVEL_ADVISORY, LEVEL_SPECIAL, LEVEL_WARNING, PHENOMENA, kind_of, phenomenon_of
 
 _KIND_RANK = {LEVEL_ADVISORY: 1, LEVEL_WARNING: 2, LEVEL_SPECIAL: 3}
 _PHENOMENON_NAME = {p["group"]: p["name"] for p in PHENOMENA}
@@ -100,11 +100,23 @@ def merge_info_last(prev: dict[str, Any] | None, curr: dict[str, Any]) -> dict[s
     return out
 
 
-def diff_info(prev: dict[str, Any] | None, curr: dict[str, Any]) -> list[dict[str, Any]]:
+def _within(a: str, b: str, sec: int) -> bool:
+    try:
+        return abs((dt.datetime.fromisoformat(a) - dt.datetime.fromisoformat(b)).total_seconds()) <= sec
+    except (ValueError, TypeError):
+        return False
+
+
+def diff_info(
+    prev: dict[str, Any] | None, curr: dict[str, Any], dedup_sec: int | None = None
+) -> list[dict[str, Any]]:
     """防災情報（竜巻・記録的短時間大雨）の新しい報を返す。prev が None なら空。
 
     prev は merge_info_last で作った記録。前回より古い報では流さない。
+    記録的短時間大雨は、新旧の形式（source が違う）で発表時刻が dedup_sec 以内なら同じ報として流さない。
     """
+    if dedup_sec is None:
+        dedup_sec = KIROKU_DEDUP_SEC
     if prev is None:
         return []
     events: list[dict[str, Any]] = []
@@ -118,5 +130,12 @@ def diff_info(prev: dict[str, Any] | None, curr: dict[str, Any]) -> list[dict[st
             continue
         if is_older(rdt, old.get("report_datetime", "")):
             continue  # 古いフィードの写しが返った
+        if (
+            kind == "kirokuame"
+            and cur.get("source") != old.get("source")
+            and old.get("report_datetime")
+            and _within(rdt, old["report_datetime"], dedup_sec)
+        ):
+            continue  # 同じ記録的短時間大雨が別の形式で届いた
         events.append({"kind": kind, **cur})
     return events

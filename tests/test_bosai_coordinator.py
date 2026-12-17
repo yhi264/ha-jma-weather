@@ -204,3 +204,72 @@ async def test_tatsumaki_other_region_no_hold_silent(hass):
     assert d["tatsumaki"]["report_datetime"] == ""
     # 記録的短時間大雨の分は別。竜巻のイベントだけが無いことを見る
     assert [e for e in events if e.data["kind"] == "tatsumaki"] == []
+
+
+class _Boom(dict):
+    """bodies where a given product raises on fetch."""
+
+
+def _coord_failing(hass, bodies, failing):
+    coord = _coord_with(hass, {"feed": _feed_with_sokuho()}, bodies)
+    inner = coord._fetch_text
+
+    async def fetch(url):
+        for prod in failing:
+            if f"_{prod}_" in url:
+                raise RuntimeError("boom")
+        return await inner(url)
+
+    coord._fetch_text = fetch
+    return coord
+
+
+async def test_sokuho_body_failure_keeps_tatsumaki(hass):
+    bodies = {"VPHW50": _text("tatsumaki_active.xml"),
+              "VPFJ50": _text("fuken_normal.xml"), "VPBS50": _sokuho_kiroku()}
+    coord = _coord_failing(hass, bodies, {"VPBS50"})
+    await coord.async_refresh()
+    assert coord.last_update_success
+    assert coord.data["tatsumaki"]["active"] is True
+    assert coord.data["kirokuame"]["active"] is False
+
+
+async def test_body_failure_uses_cached_text_and_expires(hass):
+    bodies = {"VPHW50": _text("tatsumaki_active.xml"), "VPFJ50": _text("fuken_kiroku.xml")}
+    coord = _coord_with(hass, {"feed": _text("extra_min.xml")}, bodies)
+    await coord.async_refresh()
+    assert coord.data["kirokuame"]["active"] is True
+    inner = coord._fetch_text
+
+    async def fetch(url):
+        if "_VPFJ50_" in url:
+            raise RuntimeError("boom")
+        return await inner(url)
+
+    coord._fetch_text = fetch
+    await coord.async_refresh()
+    assert coord.last_update_success
+    assert coord.data["kirokuame"]["active"] is True
+    base = coord._now()
+    coord._now = lambda: base + dt.timedelta(minutes=61)
+    await coord.async_refresh()
+    assert coord.last_update_success
+    assert coord.data["kirokuame"]["active"] is False
+
+
+async def test_kirokuame_once_across_formats(hass):
+    from pytest_homeassistant.common import async_capture_events
+    events = async_capture_events(hass, "jma_weather_info")
+    bodies = {"VPHW50": _text("tatsumaki_active.xml"), "VPFJ50": _text("fuken_kiroku.xml")}
+    ref = {"feed": _text("extra_min.xml")}
+    coord = _coord_with(hass, ref, bodies)
+    # first fetch is silent; start from a state without kirokuame
+    bodies["VPFJ50"] = _text("fuken_normal.xml")
+    await coord.async_refresh()
+    bodies["VPFJ50"] = _text("fuken_kiroku.xml")
+    await coord.async_refresh()
+    bodies["VPBS50"] = _sokuho_kiroku("2026-06-07T12:25:00+09:00")
+    ref["feed"] = _feed_with_sokuho()
+    await coord.async_refresh()
+    await hass.async_block_till_done()
+    assert len([e for e in events if e.data["kind"] == "kirokuame"]) == 1

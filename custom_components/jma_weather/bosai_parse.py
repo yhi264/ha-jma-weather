@@ -130,8 +130,37 @@ def parse_tatsumaki(
     }
 
 
-def parse_kirokuame(xml_text: str, now: dt.datetime) -> dict[str, Any]:
-    """記録的短時間大雨情報（府県気象情報のうち見出しに該当語を含むもの）。
+def _info_tags(head: Element) -> list[str]:
+    """Head の Headline にある 情報タグ の Condition を並べて返す（text_parse.parse_text_xml と同じ読み方）。"""
+    tags: list[str] = []
+    for headline in head:
+        if _local(headline.tag) != "Headline":
+            continue
+        for info in headline:
+            if _local(info.tag) != "Information" or info.get("type") != "情報タグ":
+                continue
+            for item in info:
+                for kind in item:
+                    if _local(kind.tag) != "Kind":
+                        continue
+                    for cond in kind:
+                        if _local(cond.tag) == "Condition" and cond.text:
+                            for w in cond.text.split():
+                                if w not in tags:
+                                    tags.append(w)
+    return tags
+
+
+def _has_info_tag_block(head: Element) -> bool:
+    return any(
+        _local(info.tag) == "Information" and info.get("type") == "情報タグ"
+        for headline in head if _local(headline.tag) == "Headline"
+        for info in headline
+    )
+
+
+def parse_kirokuame(xml_text: str, now: dt.datetime, source: str = "") -> dict[str, Any]:
+    """記録的短時間大雨情報。情報タグがあればそれで、無ければ題・見出しの語で判定する。
 
     取消電文が無いため ReportDateTime から KIROKU_AME_VALID_SEC 以内なら active。
     """
@@ -141,7 +170,10 @@ def parse_kirokuame(xml_text: str, now: dt.datetime) -> dict[str, Any]:
     title = _find_text(head, "Title")
     headline = _find_text(head, "Text")
     report_dt = _find_text(head, "ReportDateTime")
-    is_kiroku = ("記録的短時間大雨" in title) or ("記録的短時間大雨" in headline)
+    if _has_info_tag_block(head):
+        is_kiroku = any("記録的短時間大雨" in t for t in _info_tags(head))
+    else:
+        is_kiroku = ("記録的短時間大雨" in title) or ("記録的短時間大雨" in headline)
     rep = _parse_dt(report_dt)
     within = (
         rep is not None
@@ -151,10 +183,11 @@ def parse_kirokuame(xml_text: str, now: dt.datetime) -> dict[str, Any]:
     active = is_kiroku and (info_type != "取消") and within
     if not is_kiroku:
         # 通常の府県気象情報は記録的短時間大雨情報ではない（報として扱わない）
-        return {"active": False, "info_type": "", "report_datetime": "", "headline": ""}
+        return {"active": False, "info_type": "", "report_datetime": "", "headline": "", "source": ""}
     return {
         "active": active,
         "info_type": info_type,
         "report_datetime": report_dt,
         "headline": headline,
+        "source": source,
     }

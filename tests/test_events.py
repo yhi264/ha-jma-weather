@@ -138,3 +138,16 @@ def test_info_older_report_no_event():
 def test_unknown_codes_are_separate_groups():
     ev = diff_warnings(A(W("99")), A(W("99"), W("98")))
     assert [(e["group"], e["change"]) for e in ev] == [("unknown_98", "issued")]
+
+
+def _kiro(source, rdt):
+    return {"kirokuame": {"active": True, "info_type": "発表", "report_datetime": rdt,
+                          "headline": "h", "source": source},
+            "tatsumaki": _info()["tatsumaki"]}
+
+
+def test_kirokuame_cross_format_dedup():
+    prev = _kiro("VPFJ50", "2026-12-09T12:20:00+09:00")
+    assert diff_info(prev, _kiro("VPBS50", "2026-12-09T12:25:00+09:00")) == []
+    ev = diff_info(prev, _kiro("VPBS50", "2026-12-09T12:40:00+09:00"))
+    assert len(ev) == 1 and ev[0]["source"] == "VPBS50"

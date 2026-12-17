@@ -72,6 +72,7 @@ from .const import (
     NOWCAST_TILE_URL,
     NOWCAST_TIMES_URL,
     DOMAIN,
+    KIROKU_DEDUP_SEC,
     PRODUCT_FUKEN,
     PRODUCT_SOKUHO,
     PRODUCT_SHUYAKU,
@@ -110,6 +111,7 @@ from .volcano_parse import (
     volcano_points,
     watched_volcanoes,
 )
+from .failures import FailureLog
 from .events import diff_info, diff_warnings, is_older, merge_info_last
 from .forecast_events import diff_days
 from .forecast_parse import carry_over, parse_forecast, parse_overview, resolve_areas
@@ -265,6 +267,10 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
         self._last: dict[str, Any] | None = None
         # 地点を対象にした最後の竜巻注意情報（同じ府県の別の地域だけの報が後に来ても、期限まで保つ）
         self._tatsumaki_hold: dict[str, Any] | None = None
+        # 電文の本文の文字列（種類 → (URL, 本文)）。取得に失敗した周期は、これを解析し直す
+        self._body_cache: dict[str, tuple[str, str]] = {}
+        self._body_failures = FailureLog(_LOGGER, warn_after=3, give_up_after=None)
+        self._kiroku_dedup_sec = KIROKU_DEDUP_SEC
 
     def _now(self) -> dt.datetime:
         return dt.datetime.now(dt.timezone(dt.timedelta(hours=9)))  # JST
@@ -302,11 +308,26 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
             feed = await _feed_entries(self.hass, self._session, BOSAI_FEED_URL, self._feed_ttl, self._fetch_text)
             entries = relevant_entries(feed, self._office_code)
             by_product = {e["product"]: e for e in entries}
-            bodies: dict[str, str] = {}
-            for prod, e in by_product.items():
-                bodies[prod] = await self._fetch_text(e["url"])
         except Exception as err:  # noqa: BLE001
             raise UpdateFailed(f"JMA bosai fetch failed: {_err_text(err)}") from None
+
+        # 本文は 1 つずつ取る。失敗した種類は前に取れた本文を使う（無ければその種類を外す）
+        bodies: dict[str, str] = {}
+        for prod, e in by_product.items():
+            cached = self._body_cache.get(prod)
+            try:
+                text = await self._fetch_text(e["url"])
+            except Exception as err:  # noqa: BLE001
+                self._body_failures.failed(prod, e["url"].rsplit("/", 1)[-1])
+                _LOGGER.debug("JMA bosai body fetch failed: %s", _err_text(err))
+                if cached is not None:
+                    bodies[prod] = cached[1]
+                continue
+            self._body_failures.ok(prod)
+            self._body_cache[prod] = (e["url"], text)
+            bodies[prod] = text
+        self._body_cache = {p: v for p, v in self._body_cache.items() if p in by_product}
+        self._body_failures.prune(set(by_product))
 
         now = self._now()
         empty = {"active": False, "info_type": "", "report_datetime": "", "headline": ""}
@@ -324,12 +345,12 @@ class JmaBosaiFeedCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str
         for prod in (PRODUCT_FUKEN, PRODUCT_SOKUHO):
             if prod not in bodies:
                 continue
-            k = parse_kirokuame(bodies[prod], now)
+            k = parse_kirokuame(bodies[prod], now, prod)
             if k.get("report_datetime") and k["report_datetime"] > (kirokuame.get("report_datetime") or ""):
                 kirokuame = k
 
         data = {"tatsumaki": tatsumaki, "kirokuame": kirokuame}
-        for ev in diff_info(self._last, data):
+        for ev in diff_info(self._last, data, self._kiroku_dedup_sec):
             self._queue_event(
                 EVENT_INFO,
                 {**ev, "class20_code": self._class20_code, "area_name": self._area_name},
