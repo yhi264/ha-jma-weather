@@ -237,6 +237,31 @@ def parse_overview(raw: dict) -> dict:
     }
 
 
+def blend_today(
+    fc_max: float | None, fc_min: float | None,
+    obs_max: float | None, obs_min: float | None, now: dt.datetime,
+) -> dict[str, tuple[float | None, str | None]]:
+    """weather の今日の欄の最高・最低を、予報とアメダスの今日の実測から決める。
+
+    返す値は {"temp_max": (値, 出どころ), "temp_min": (値, 出どころ)}。出どころは "forecast" / "observed" / None。
+    最低は 9 時から、最高は 15 時から実測をそのまま使う。それより前は、最低は低い方・最高は高い方を使う
+    （実測がまだ予報に届いていなければ予報）。片方しか無ければそれを使う。
+    """
+    from .const import TODAY_MAX_OBSERVED_FROM_HOUR, TODAY_MIN_OBSERVED_FROM_HOUR
+
+    def pick(fc, obs, from_hour, better):
+        if obs is None:
+            return (fc, "forecast" if fc is not None else None)
+        if fc is None or now.hour >= from_hour or better(obs, fc) == obs:
+            return (obs, "observed")
+        return (fc, "forecast")
+
+    return {
+        "temp_max": pick(fc_max, obs_max, TODAY_MAX_OBSERVED_FROM_HOUR, max),
+        "temp_min": pick(fc_min, obs_min, TODAY_MIN_OBSERVED_FROM_HOUR, min),
+    }
+
+
 def day_for(days: list, today: dt.date, offset: int) -> dict | None:
     """today から offset 日後の日の予報（表に無ければ None）。"""
     target = (today + dt.timedelta(days=offset)).isoformat()

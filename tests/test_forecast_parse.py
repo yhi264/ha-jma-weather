@@ -242,3 +242,30 @@ def test_today_min_kept_when_it_differs():
         a["temps"] = ["4", "16"] + a["temps"]
     d = parse_forecast(f, resolve_areas(FA, WA, "130000", "130010"))
     assert _day(d, "2026-12-09")["temp_min"] == 4.0
+
+
+def test_blend_today_min_switches_to_observed_at_9():
+    from custom_components.jma_weather.forecast_parse import blend_today
+    at = lambda h: dt.datetime(2026, 12, 9, h, 30, tzinfo=JST)  # noqa: E731
+    # before 9: the lower of forecast and observed
+    assert blend_today(16.0, 5.0, 12.0, 6.0, at(7))["temp_min"] == (5.0, "forecast")
+    assert blend_today(16.0, 5.0, 12.0, 4.0, at(7))["temp_min"] == (4.0, "observed")
+    # from 9: observed even when it stayed above the forecast
+    assert blend_today(16.0, 5.0, 12.0, 6.0, at(9))["temp_min"] == (6.0, "observed")
+    # no forecast minimum (5:00/11:00 reports): observed
+    assert blend_today(16.0, None, 12.0, 6.0, at(7))["temp_min"] == (6.0, "observed")
+    # no observation: forecast
+    assert blend_today(16.0, 5.0, None, None, at(20))["temp_min"] == (5.0, "forecast")
+    assert blend_today(None, None, None, None, at(20))["temp_min"] == (None, None)
+
+
+def test_blend_today_max_switches_to_observed_at_15():
+    from custom_components.jma_weather.forecast_parse import blend_today
+    at = lambda h: dt.datetime(2026, 12, 9, h, 30, tzinfo=JST)  # noqa: E731
+    # before 15: the higher of forecast and observed
+    assert blend_today(16.0, 5.0, 12.0, 6.0, at(11))["temp_max"] == (16.0, "forecast")
+    assert blend_today(16.0, 5.0, 17.0, 6.0, at(11))["temp_max"] == (17.0, "observed")
+    # from 15: observed even when the forecast was not reached
+    assert blend_today(16.0, 5.0, 14.0, 6.0, at(15))["temp_max"] == (14.0, "observed")
+    assert blend_today(None, 5.0, 14.0, 6.0, at(11))["temp_max"] == (14.0, "observed")
+    assert blend_today(16.0, 5.0, None, None, at(20))["temp_max"] == (16.0, "forecast")

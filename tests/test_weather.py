@@ -62,3 +62,42 @@ async def test_weather_forecast_without_amedas(hass, setup_forecast_entry):
     st = hass.states.get(WID)
     assert st.state == "rainy"
     assert "temperature" not in st.attributes
+
+
+async def test_weather_today_blends_amedas(hass, setup_amedas_entry):
+    """今日の欄の最高・最低は、予報とアメダスの今日の実測から決める（0:50 は最低が低い方、最高が高い方）。"""
+    entry, ctrl = await setup_amedas_entry()
+    rec = ctrl["points"][("83216", "20261210_00")]["20261210005000"]
+    fc_day = next(d for d in entry.runtime_data.forecast.data["forecast"]["days"] if d["date"] == "2026-12-10")
+    resp = await hass.services.async_call(
+        "weather", "get_forecasts", {"entity_id": OITA, "type": "daily"},
+        blocking=True, return_response=True,
+    )
+    today = resp[OITA]["forecast"][0]
+    assert today["datetime"].startswith("2026-12-10")
+    obs_max, obs_min = rec["maxTemp"][0], rec["minTemp"][0]
+    exp_min = obs_min if fc_day["temp_min"] is None else min(obs_min, fc_day["temp_min"])
+    exp_max = obs_max if fc_day["temp_max"] is None else max(obs_max, fc_day["temp_max"])
+    assert today["templow"] == exp_min
+    assert today["temperature"] == exp_max
+    a = hass.states.get(OITA).attributes
+    assert a["today_temp_min_source"] == ("observed" if exp_min == obs_min else "forecast")
+    assert a["today_temp_max_source"] == ("observed" if exp_max == obs_max else "forecast")
+    # tomorrow stays the forecast
+    tmr = next(d for d in entry.runtime_data.forecast.data["forecast"]["days"] if d["date"] == "2026-12-11")
+    assert resp[OITA]["forecast"][1]["temperature"] == tmr["temp_max"]
+
+
+async def test_weather_today_ignores_midnight_observation(hass, setup_amedas_entry):
+    """0:00 の観測（前日の最高・最低）は使わず、予報を出す。"""
+    entry, ctrl = await setup_amedas_entry(now=dt.datetime(2026, 12, 10, 0, 5, tzinfo=JST))
+    fc_day = next(d for d in entry.runtime_data.forecast.data["forecast"]["days"] if d["date"] == "2026-12-10")
+    entry.runtime_data.amedas.data["values"]["maxTemp"]["observed_at"] = dt.datetime(2026, 12, 9, 23, 50, tzinfo=JST)
+    entry.runtime_data.amedas.data["values"]["minTemp"]["observed_at"] = dt.datetime(2026, 12, 9, 23, 50, tzinfo=JST)
+    resp = await hass.services.async_call(
+        "weather", "get_forecasts", {"entity_id": OITA, "type": "daily"},
+        blocking=True, return_response=True,
+    )
+    today = resp[OITA]["forecast"][0]
+    assert today.get("temperature") == fc_day["temp_max"]
+    assert today.get("templow") == fc_day["temp_min"]

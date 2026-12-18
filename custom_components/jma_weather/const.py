@@ -151,6 +151,9 @@ OVERVIEW_URL = "https://www.jma.go.jp/bosai/forecast/data/overview_forecast/{off
 FORECAST_AREA_URL = "https://www.jma.go.jp/bosai/forecast/const/forecast_area.json"
 WEEK_AREA_URL = "https://www.jma.go.jp/bosai/forecast/const/week_area.json"
 FORECAST_SCAN_INTERVAL = 600  # 秒（予報。オプションの scan_interval とは別）
+# weather の今日の欄: この時（日本時間）からは、予報ではなくアメダスの今日の実測を出す
+TODAY_MIN_OBSERVED_FROM_HOUR = 9   # 最低はふつう朝のうちに出る
+TODAY_MAX_OBSERVED_FROM_HOUR = 15  # 最高はふつう昼過ぎに出る
 EVENT_FORECAST = "jma_weather_forecast"
 # 地域の表では別の office だが、予報・概況の JSON は親の office の中にあるもの（2026-12-09 確認）
 FORECAST_OFFICE_ALIAS = {"014030": "014100", "460040": "460100"}

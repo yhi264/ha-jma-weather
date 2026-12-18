@@ -19,7 +19,7 @@ from .const import CONF_AREA_NAME, CONF_CLASS20, DOMAIN
 from .coordinator import JmaForecastCoordinator
 from .device import jma_device_info
 from .amedas_parse import wind_dir
-from .forecast_parse import day_for
+from .forecast_parse import blend_today, day_for
 
 FORECAST_DAYS = 7
 # これより古いアメダスの観測は「いまの値」に使わない
@@ -104,6 +104,23 @@ class JmaWeather(SingleCoordinatorWeatherEntity[JmaForecastCoordinator]):
     def _today(self) -> dict | None:
         return day_for(self._days(), self.coordinator._now().date(), 0)
 
+    def _today_temps(self, d: dict) -> dict[str, tuple[float | None, str | None]]:
+        """今日の欄の最高・最低（予報とアメダスの今日の実測から。blend_today）。"""
+        now = self.coordinator._now()
+        data = self._amedas_data() or {}
+        values = data.get("values") or {}
+
+        def today_value(key: str) -> float | None:
+            # 0:00 の観測は前日のもの（parse_point が最高・最低を外す）。日付が今日の観測だけを使う
+            v = values.get(key) or {}
+            at = v.get("observed_at")
+            if at is None or at.astimezone(now.tzinfo).date() != now.date():
+                return None
+            return v.get("value")
+
+        obs_max, obs_min = today_value("maxTemp"), today_value("minTemp")
+        return blend_today(d.get("temp_max"), d.get("temp_min"), obs_max, obs_min, now)
+
     @property
     def condition(self) -> str | None:
         d = self._today()
@@ -123,6 +140,7 @@ class JmaWeather(SingleCoordinatorWeatherEntity[JmaForecastCoordinator]):
             "overview_text": ov.get("text"),
             "report_datetime": fc.get("report_datetime"),
             "area_name": self._area_name,
+            **{f"today_{k}_source": v[1] for k, v in self._today_temps(d).items()},
             **self._amedas_attrs(),
         }
 
@@ -142,11 +160,15 @@ class JmaWeather(SingleCoordinatorWeatherEntity[JmaForecastCoordinator]):
         for d in self._days():
             if d["date"] < today.isoformat():
                 continue
+            hi, lo = d["temp_max"], d["temp_min"]
+            if d["date"] == today.isoformat():
+                t = self._today_temps(d)
+                hi, lo = t["temp_max"][0], t["temp_min"][0]
             out.append(Forecast(
                 datetime=f"{d['date']}T00:00:00+09:00",
                 condition=d["condition"],
-                native_temperature=d["temp_max"],
-                native_templow=d["temp_min"],
+                native_temperature=hi,
+                native_templow=lo,
                 precipitation_probability=d["pop_max"],
             ))
             if len(out) >= FORECAST_DAYS:
