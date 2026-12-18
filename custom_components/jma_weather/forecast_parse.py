@@ -134,6 +134,7 @@ def parse_forecast(raw: list, areas: dict) -> dict:
     """予報 JSON（[0] 短期・[1] 週間）を日ごとの表と 6 時間ごとの降水確率にする。"""
     short = raw[0]
     days: dict[str, dict] = {}
+    report_date = _date(short.get("reportDatetime", "")) if short.get("reportDatetime") else None
 
     # 短期: 天気・風・波
     ts0 = short["timeSeries"][0]
@@ -176,6 +177,12 @@ def parse_forecast(raw: list, areas: dict) -> dict:
                 d["temp_min"] = v
             elif t[11:16] == "09:00":
                 d["temp_max"] = v
+        # 5 時・11 時の報は、今日の 00:00（朝の最低）に日中の最高と同じ値を入れてくる（朝の最低は
+        # もう予報しない）。発表の日と同じ日で最低と最高が同じなら、最低は無いものとする
+        today = days.get(report_date)
+        if today is not None and today["temp_min"] is not None and today["temp_min"] == today["temp_max"]:
+            today["temp_min"] = None
+            today["_no_min"] = True
 
     # 週間: 短期にある日は欠けだけ補う
     if len(raw) > 1:
@@ -205,11 +212,15 @@ def parse_forecast(raw: list, areas: dict) -> dict:
                 }
                 d = days.setdefault(date, _empty_day(date, "week"))
                 for k, v in vals.items():
+                    if k == "temp_min" and d.get("_no_min"):
+                        continue  # the short report has no minimum for today; the week's is not newer
                     if d[k] is None:
                         d[k] = v
                         if k == "pop_max" and v is not None:
                             d["pop_source"] = "week"
 
+    for d in days.values():
+        d.pop("_no_min", None)
     return {
         "report_datetime": short.get("reportDatetime", ""),
         "days": [days[k] for k in sorted(days)],

@@ -198,3 +198,47 @@ def test_carry_over_temp_max_today():
     # 今日でない日の最高は引き継がない
     out2 = carry_over(prev, cur, dt.date(2026, 12, 10))
     assert _day(out2, "2026-12-09")["temp_max"] is None
+
+
+def _report_11_dup_min():
+    """11 時の報の形: 今日の 00:00 に日中の最高と同じ値が入る（朝の最低はもう予報しない）。"""
+    f = copy.deepcopy(F130)
+    f[0]["reportDatetime"] = "2026-12-09T11:00:00+09:00"
+    ts2 = f[0]["timeSeries"][2]
+    ts2["timeDefines"] = ["2026-12-09T00:00:00+09:00", "2026-12-09T09:00:00+09:00"] + ts2["timeDefines"]
+    for a in ts2["areas"]:
+        a["temps"] = ["16", "16"] + a["temps"]
+    if len(f) > 1:
+        # the week part may list today too; its minimum must not fill today's either
+        for ts in f[1]["timeSeries"][1:2]:
+            ts["timeDefines"] = ["2026-12-09T00:00:00+09:00"] + ts["timeDefines"]
+            for a in ts["areas"]:
+                a["tempsMin"] = ["5"] + a.get("tempsMin", [])
+                a["tempsMax"] = ["16"] + a.get("tempsMax", [])
+        ts0 = f[1]["timeSeries"][0]
+        ts0["timeDefines"] = ["2026-12-09T00:00:00+09:00"] + ts0["timeDefines"]
+        for a in ts0["areas"]:
+            for k in ("weatherCodes", "pops", "reliabilities"):
+                if k in a:
+                    a[k] = [a[k][0]] + a[k]
+    return parse_forecast(f, resolve_areas(FA, WA, "130000", "130010"))
+
+
+def test_today_min_equal_to_max_is_dropped():
+    d = _report_11_dup_min()
+    today = _day(d, "2026-12-09")
+    assert today["temp_max"] == 16.0
+    assert today["temp_min"] is None
+    # tomorrow keeps its morning minimum
+    assert _day(d, "2026-12-10")["temp_min"] is not None
+
+
+def test_today_min_kept_when_it_differs():
+    f = copy.deepcopy(F130)
+    f[0]["reportDatetime"] = "2026-12-09T05:00:00+09:00"
+    ts2 = f[0]["timeSeries"][2]
+    ts2["timeDefines"] = ["2026-12-09T00:00:00+09:00", "2026-12-09T09:00:00+09:00"] + ts2["timeDefines"]
+    for a in ts2["areas"]:
+        a["temps"] = ["4", "16"] + a["temps"]
+    d = parse_forecast(f, resolve_areas(FA, WA, "130000", "130010"))
+    assert _day(d, "2026-12-09")["temp_min"] == 4.0

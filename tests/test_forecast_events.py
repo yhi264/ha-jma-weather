@@ -59,3 +59,9 @@ def test_pop_source_switch_skips_pop_short_to_short():
     prev = [D("2026-12-11", source="short", pop_max=50, pop_source="week")]
     curr = [D("2026-12-11", source="short", pop_max=70, pop_source="slots")]
     assert diff_days(prev, curr, TODAY) == []
+
+
+def test_temp_no_longer_forecast_is_not_a_change():
+    # 11 時の報は今日の朝の最低を予報しない（値が無くなる）。変化として流さない
+    assert diff_days([D("2026-12-09", temp_min=8.0, temp_max=16.0)],
+                     [D("2026-12-09", temp_min=None, temp_max=16.0)], TODAY) == []

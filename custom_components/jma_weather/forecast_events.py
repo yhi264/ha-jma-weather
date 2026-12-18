@@ -26,6 +26,8 @@ def diff_days(prev_days: list[dict], curr_days: list[dict], today: dt.date) -> l
             ):
                 continue
             before, after = old.get(f), cur.get(f)
+            if f in ("temp_max", "temp_min") and after is None:
+                continue  # no longer forecast (e.g. today's morning minimum after 5:00), not a change
             if before != after:
                 out.append({"date": cur["date"], "field": f, "before": before, "after": after})
     return out
