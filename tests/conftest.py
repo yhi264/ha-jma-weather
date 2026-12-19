@@ -440,3 +440,17 @@ def setup_kozui_entry(hass, setup_nowcast_entry):
     yield _setup
     for p in patches:
         p.stop()
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_call(item):
+    """ライブ試験で気象庁が 5xx を返したときは、失敗ではなく skip にする（こちらの不具合ではないため）。"""
+    from live_skip import server_error_status
+
+    try:
+        return (yield)
+    except Exception as exc:
+        status = server_error_status(exc)
+        if status is None or not item.path.name.endswith("_live.py"):
+            raise
+        pytest.skip(f"JMA server error {status} (transient, not a test failure)")

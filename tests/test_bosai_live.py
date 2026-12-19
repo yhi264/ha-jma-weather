@@ -50,6 +50,7 @@ async def test_live_feed_parses():
     try:
         async with aiohttp.ClientSession() as s:
             async with s.get(BOSAI_FEED_URL) as r:
+                r.raise_for_status()
                 text = await r.text()
     finally:
         # Restore guards so subsequent tests are not affected.

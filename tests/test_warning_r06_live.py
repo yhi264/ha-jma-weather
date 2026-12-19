@@ -51,11 +51,13 @@ async def test_live_shuyaku_parses():
     try:
         async with aiohttp.ClientSession() as s:
             async with s.get(WARNING_FEED_URL) as r:
+                r.raise_for_status()
                 feed = await r.text()
             ents = [e for e in parse_feed(feed) if e["product"] == PRODUCT_SHUYAKU]
             assert ents, "VPWS50 が regular feed に無い"
             latest = max(ents, key=lambda e: e["updated"])
             async with s.get(latest["url"]) as r:
+                r.raise_for_status()
                 xml = await r.text()
     finally:
         # Restore guards so subsequent tests are not affected.
