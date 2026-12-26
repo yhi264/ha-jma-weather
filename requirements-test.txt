@@ -1,2 +1,4 @@
 pytest-homeassistant==2026.12.2
 defusedxml>=0.7.1
+# Same version as in package_constraints.txt of Home Assistant 2026.12; the test plugin does not work with 10.x
+habluetooth==7.2.1
