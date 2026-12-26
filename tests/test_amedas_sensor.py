@@ -10,7 +10,7 @@ RAIN = "binary_sensor.jma_weather_4420100_am_rain"
 ENABLED = {"temp", "humidity", "precip_10m", "precip_1h", "wind_speed",
            "temp_max_today", "temp_min_today"}
 ALL = ENABLED | {"precip_3h", "precip_24h", "wind_direction", "gust", "sun_10m", "sun_1h",
-                 "pressure", "visibility", "snow_depth", "observed_at"}
+                 "pressure", "visibility", "snow_depth", "weather", "observed_at"}
 
 
 async def _enable(hass, entry, keys):
@@ -97,6 +97,27 @@ async def test_wind_direction_text(hass, setup_amedas_entry):
     assert g.attributes["direction"] == "北北西"  # gustDirection 15
     assert g.attributes["time"] == "2026-12-10T00:07:00+09:00"  # {15, 7} UTC
     assert hass.states.get(P + "observed_at").state == "2026-12-09T15:50:00+00:00"
+
+
+async def test_observed_weather(hass, setup_amedas_entry):
+    entry, ctrl = await setup_amedas_entry()
+    raw = ctrl["points"][("83216", "20261210_00")]
+    for k in raw:
+        raw[k].pop("weather", None)
+    raw["20261210000000"]["weather"] = [9, 0]
+    await _enable(hass, entry, ["weather"])
+    st = hass.states.get(P + "weather")
+    assert st.state == "みぞれ"
+    assert st.attributes["code"] == 9
+    assert st.attributes["station_name"] == "大分"
+    # the hourly observation's own time, not the latest 10-minute one
+    assert st.attributes["observed_at"] == "2026-12-10T00:00:00+09:00"
+
+
+async def test_observed_weather_unknown_at_unmanned_station(hass, setup_amedas_entry):
+    entry, _ = await setup_amedas_entry(options={"amedas_station": "82306"})
+    await _enable(hass, entry, ["weather"])
+    assert hass.states.get(P + "weather").state == "unknown"
 
 
 async def test_unavailable_when_amedas_fails(hass, setup_forecast_entry):

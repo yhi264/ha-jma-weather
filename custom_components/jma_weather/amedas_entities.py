@@ -23,7 +23,7 @@ from homeassistant.const import (
 )
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .amedas_parse import wind_dir
+from .amedas_parse import weather_name, wind_dir
 from .const import CONF_CLASS20, DOMAIN
 from .device import jma_device_info
 
@@ -66,6 +66,10 @@ def _wind_dir_attrs(data: dict) -> dict:
     return {"degrees": wind_dir(d)[1]}
 
 
+def _weather_attrs(data: dict) -> dict:
+    return {"code": ((data.get("values") or {}).get("weather") or {}).get("value")}
+
+
 def _pressure_attrs(data: dict) -> dict:
     return {"station_pressure": ((data.get("values") or {}).get("pressure") or {}).get("value")}
 
@@ -99,6 +103,11 @@ AMEDAS_SENSORS: list[JmaAmedasDescription] = [
          attrs_fn=_pressure_attrs),
     _num("visibility", "視程", "visibility", UnitOfLength.METERS, _SD.DISTANCE, False),
     _num("snow_depth", "積雪深", "snow", UnitOfLength.CENTIMETERS, _SD.DISTANCE, False),
+    JmaAmedasDescription(
+        key="weather", name="観測の天気", source="weather", icon="mdi:weather-partly-snowy-rainy",
+        entity_registry_enabled_default=False,
+        value_fn=weather_name, attrs_fn=_weather_attrs,
+    ),
     JmaAmedasDescription(
         key="observed_at", name="観測時刻", source="", device_class=_SD.TIMESTAMP,
         entity_registry_enabled_default=False,

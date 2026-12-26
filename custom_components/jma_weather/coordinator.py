@@ -668,6 +668,7 @@ class JmaAmedasCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, A
                 break
         if main is not None and "weather" in main["values"] and "weather" not in values:
             put("weather", main, self._station, 0.0)
+            values["weather"]["observed_at"] = main["hourly_at"]["weather"]
         if not values:
             raise UpdateFailed("no AMeDAS observation")
 

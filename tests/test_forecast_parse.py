@@ -112,6 +112,14 @@ def test_condition_rules():
     assert weather_condition("400", "雪") == "snowy"
     assert weather_condition("303", "雨　時々　雪") == "snowy-rainy"
     assert weather_condition("300", "雨　所により　雷を伴う") == "lightning-rainy"
+    # snow with thunder is snow, not a thunderstorm with rain (real texts of 2026-12-26)
+    assert weather_condition("200", "くもり　所により　雪　で　雷を伴う") == "snowy"
+    assert weather_condition("205", "くもり　時々　雪　所により　夜　雷　を伴う") == "snowy"
+    assert weather_condition("250", "") == "snowy"
+    assert weather_condition("450", "") == "snowy"
+    # rain or sleet mixed in: still the thunderstorm
+    assert weather_condition("207", "くもり　時々　雨か雪　所により　雷を伴う") == "lightning-rainy"
+    assert weather_condition("427", "雪　一時　みぞれ　所により　雷を伴う") == "lightning-rainy"
     assert weather_condition("101", "晴れ　時々　くもり") == "partlycloudy"
     assert weather_condition("201", "くもり　時々　晴れ") == "partlycloudy"
     assert weather_condition("308", "大雨") == "pouring"
@@ -233,15 +241,19 @@ def test_today_min_equal_to_max_is_dropped():
     assert _day(d, "2026-12-10")["temp_min"] is not None
 
 
-def test_today_min_kept_when_it_differs():
+@pytest.mark.parametrize("lo,hi", [("7", "6"), ("6", "4"), ("4", "16")])
+def test_today_min_is_dropped_whatever_its_value(lo, hi):
+    # 2026-12-26: on a day that cools down, today's 00:00 value came above the daytime maximum
     f = copy.deepcopy(F130)
     f[0]["reportDatetime"] = "2026-12-09T05:00:00+09:00"
     ts2 = f[0]["timeSeries"][2]
     ts2["timeDefines"] = ["2026-12-09T00:00:00+09:00", "2026-12-09T09:00:00+09:00"] + ts2["timeDefines"]
     for a in ts2["areas"]:
-        a["temps"] = ["4", "16"] + a["temps"]
+        a["temps"] = [lo, hi] + a["temps"]
     d = parse_forecast(f, resolve_areas(FA, WA, "130000", "130010"))
-    assert _day(d, "2026-12-09")["temp_min"] == 4.0
+    assert _day(d, "2026-12-09")["temp_max"] == float(hi)
+    assert _day(d, "2026-12-09")["temp_min"] is None
+    assert _day(d, "2026-12-10")["temp_min"] is not None
 
 
 def test_blend_today_min_switches_to_observed_at_9():

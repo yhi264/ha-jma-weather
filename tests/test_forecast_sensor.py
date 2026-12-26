@@ -15,7 +15,7 @@ async def test_enabled_default_set(hass, setup_forecast_entry):
     entry = await setup_forecast_entry(dt.datetime(2026, 12, 10, 8, 0, tzinfo=JST))
     reg = er.async_get(hass)
     ents = er.async_entries_for_config_entry(reg, entry.entry_id)
-    fc = [e for e in ents if "_fc_" in e.unique_id or e.unique_id.endswith("_weather")]
+    fc = [e for e in ents if "_fc_" in e.unique_id or e.unique_id == f"{entry.entry_id}_weather"]
     enabled = {e.unique_id.split("_fc_")[-1] for e in fc if e.disabled_by is None}
     assert enabled == ENABLED | {f"{entry.entry_id}_weather"}
     assert len(fc) == 9 + 27

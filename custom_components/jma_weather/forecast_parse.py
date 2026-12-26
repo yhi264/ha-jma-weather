@@ -111,13 +111,16 @@ def weather_condition(code: str, text: str) -> str:
     head = (code or "0")[:1]
     rain = "雨" in t or "みぞれ" in t
     snow = "雪" in t
+    # HA has no "snow with thunder". Snow without rain stays snow; the thunder is in the text
+    if snow and not rain and head != "3":
+        return "snowy"
     if "雷" in t:
         return "lightning-rainy"
     if "大雨" in t or "激しく" in t or "暴風雨" in t:
         return "pouring"
     if "みぞれ" in t or (rain and snow):
         return "snowy-rainy"
-    if head == "4" or (snow and head != "3"):
+    if head == "4":
         return "snowy"
     if head == "3" or rain:
         return "rainy"
@@ -177,10 +180,10 @@ def parse_forecast(raw: list, areas: dict) -> dict:
                 d["temp_min"] = v
             elif t[11:16] == "09:00":
                 d["temp_max"] = v
-        # 5 時・11 時の報は、今日の 00:00（朝の最低）に日中の最高と同じ値を入れてくる（朝の最低は
-        # もう予報しない）。発表の日と同じ日で最低と最高が同じなら、最低は無いものとする
+        # 5 時・11 時の報の今日の 00:00 は、朝の最低ではない（朝の最低はもう予報しない）。日中の最高と
+        # 同じ値のことが多いが、最高より高い値が入る地点もある（2026-12-27 の 5 時の報で確認）。値によらず捨てる
         today = days.get(report_date)
-        if today is not None and today["temp_min"] is not None and today["temp_min"] == today["temp_max"]:
+        if today is not None and today["temp_min"] is not None:
             today["temp_min"] = None
             today["_no_min"] = True
 

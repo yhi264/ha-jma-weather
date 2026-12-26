@@ -10,7 +10,7 @@ A [Home Assistant](https://www.home-assistant.io/) custom integration that expos
 
 It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and creates, per location, an aggregate sensor (number of active warnings) plus one `binary_sensor` per phenomenon (thunderstorm, heavy rain, flood, …).
 
-> **Status: 0.12.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + text weather information + typhoon & volcano + designated-river flood forecasts + events).** See the roadmap below.
+> **Status: 0.13.0 (warnings/advisories + disaster-prevention info + weather forecast + AMeDAS observations + nowcast + kikikuru risk maps + text weather information + typhoon & volcano + designated-river flood forecasts + events).** See the roadmap below.
 
 ## Features
 
@@ -101,6 +101,11 @@ Options (changeable later): **update interval** in seconds (default `300` = 5 mi
 | `kirokuame` | Record short-time heavy rain (記録的短時間大雨情報) — prefecture-level |
 
 Attributes: `info_type`, `report_datetime`, `headline`, plus `valid_until` and `target_areas` (primary subdivisions such as 大隅地方) for the tornado advisory.
+
+**Behaviour changes in 0.13.0:**
+
+- Forecast: snow with thunder and no rain is now `snowy`, not `lightning-rainy` (HA has no condition for snow with thunder; the thunder stays in `weather_text` and in the thunderstorm advisory).
+- Forecast: today's minimum in the 5:00 and 11:00 reports is now always dropped. On a day that cools down it can be higher than today's maximum; 0.12.0 dropped it only when the two were equal.
 
 **0.12.0:** the `doshakei` binary sensor (土砂災害警戒情報, VXWW50) was removed — use the `dosha` warning sensor above, which covers the landslide warnings in the R06 warning feed. Existing `doshakei` entities are removed from the entity registry on the first start of 0.12.0.
 
@@ -215,6 +220,7 @@ Latest 10-minute observations from one JMA AMeDAS station per location, fetched 
 | `pressure` | off | Sea-level pressure, hPa; attribute `station_pressure` |
 | `visibility` | off | m |
 | `snow_depth` | off | cm (hourly; snow stations only) |
+| `weather` | off | (0.13.0) Observed weather as Japanese text (`雪` snow, `みぞれ` sleet, `雨` rain, …). Hourly, and only at stations that observe it (weather observatories); not filled from other stations, so `unknown` elsewhere. Attribute `code` |
 | `observed_at` | off | Timestamp of the selected station's latest observation |
 | `binary_sensor.jma_weather_<class20>_am_rain` | on | `on` while there was precipitation in the last 10 minutes or the last hour |
 

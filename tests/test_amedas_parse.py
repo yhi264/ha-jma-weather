@@ -7,7 +7,7 @@ import pytest
 
 from custom_components.jma_weather.amedas_parse import (
     block_name, default_station, distance_km, fill_candidates, has_element,
-    parse_point, rain_step, station_choices, station_latlon, wind_dir,
+    parse_point, rain_step, station_choices, station_latlon, weather_name, wind_dir,
 )
 
 FX = pathlib.Path(__file__).parent / "fixtures"
@@ -134,6 +134,26 @@ def test_parse_point_quality():
 
 def test_parse_point_empty():
     assert parse_point({}) is None
+
+
+def test_weather_name():
+    assert weather_name(0) == "晴"
+    assert weather_name(9) == "みぞれ"
+    assert weather_name(10) == "雪"
+    assert weather_name(16) == "雷"
+    # 30 (unknown weather), 31 (missing) and numbers not in the table
+    assert weather_name(30) is None and weather_name(31) is None and weather_name(99) is None
+    assert weather_name(None) is None
+
+
+def test_parse_point_hourly_times():
+    raw = {
+        "20261226180000": {"weather": [10, 0], "snow": [0, 0], "temp": [1.8, 0]},
+        "20261226181000": {"temp": [1.7, 0]},
+    }
+    p = parse_point(raw)
+    assert p["values"]["weather"] == 10
+    assert p["hourly_at"]["weather"] == dt.datetime(2026, 12, 26, 18, 0, tzinfo=JST)
 
 
 def test_wind_dir():

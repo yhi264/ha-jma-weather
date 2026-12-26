@@ -39,6 +39,19 @@ _DIRS = (
 )
 
 
+# 正時の観測の天気の番号（気象庁のアメダスのページの表）。30 天気不明・31 欠測は値なしにする
+WEATHER_NAMES: dict[int, str] = {
+    0: "晴", 1: "曇", 2: "煙霧", 3: "霧", 4: "降水またはしゅう雨性の降水", 5: "霧雨",
+    6: "着氷性の霧雨", 7: "雨", 8: "着氷性の雨", 9: "みぞれ", 10: "雪", 11: "凍雨", 12: "霧雪",
+    13: "しゅう雨または止み間のある雨", 14: "しゅう雪または止み間のある雪", 15: "ひょう", 16: "雷",
+}
+
+
+def weather_name(code: Any) -> str | None:
+    """正時の観測の天気の番号を文字に。表に無い番号・天気不明・欠測は None。"""
+    return None if code is None else WEATHER_NAMES.get(int(code))
+
+
 def station_latlon(info: dict) -> tuple[float, float]:
     """[度, 分] の緯度経度を度に直す。"""
     lat, lon = info["lat"], info["lon"]
@@ -139,6 +152,7 @@ def parse_point(raw: dict) -> dict | None:
     obs = _obs_time(latest_key)
     values: dict[str, Any] = {}
     quality: dict[str, int] = {}
+    hourly_at = {k: obs for k in HOURLY_KEYS}  # when each hourly value was observed
 
     def take(k: str, v: Any) -> None:
         if isinstance(v, list) and v:
@@ -158,6 +172,7 @@ def parse_point(raw: dict) -> dict | None:
             v = raw[k].get(hk)
             if isinstance(v, list) and v and v[0] is not None:
                 take(hk, v)
+                hourly_at[hk] = _obs_time(k)
                 break
     if obs.hour == 0 and obs.minute == 0:
         # 0:00 の観測は前日の 24:00。今日の最高・最低・最大瞬間風速は前日のものなので出さない
@@ -167,7 +182,8 @@ def parse_point(raw: dict) -> dict | None:
         times = {name: None for name in _TIME_KEYS}
     else:
         times = {name: _utc_time(obs, rec.get(tk)) for name, tk in _TIME_KEYS.items()}
-    return {"observed_at": obs, "values": values, "quality": quality, "times": times}
+    return {"observed_at": obs, "values": values, "quality": quality, "times": times,
+            "hourly_at": hourly_at}
 
 
 def wind_dir(n: int | None) -> tuple[str | None, float | None]:
