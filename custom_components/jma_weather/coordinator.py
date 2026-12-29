@@ -233,7 +233,8 @@ class JmaWarningCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
         self._pending_events = []
         try:
             feed = await self._fetch_text(WARNING_FEED_URL)
-            entries = [e for e in parse_feed(feed) if e["product"] == PRODUCT_SHUYAKU]
+            parsed_feed = await self.hass.async_add_executor_job(parse_feed, feed)
+            entries = [e for e in parsed_feed if e["product"] == PRODUCT_SHUYAKU]
             if not entries:
                 raise UpdateFailed("VPWS50 not found in regular feed")
             latest = max(entries, key=lambda e: e["updated"])
@@ -242,7 +243,12 @@ class JmaWarningCoordinator(_EventsAfterUpdate, DataUpdateCoordinator[dict[str, 
             raise
         except Exception as err:  # noqa: BLE001
             raise UpdateFailed(f"JMA warning(R06) fetch failed: {_err_text(err)}") from None
-        data = parse_warnings_r06(xml_text, set(self._areas))
+        # 全国の電文は 1.4 MB・約 53,000 要素あるので、イベントループの上で解析しない
+        areas = set(self._areas)
+        parsed = await self.hass.async_add_executor_job(parse_warnings_r06, xml_text, areas)
+        # 解析の間に地点が外れたり足されたりする。外れた地点は捨て、足された地点は別の更新の結果を保つ
+        data = {c: v for c, v in parsed.items() if c in self._areas}
+        data.update({c: self._last[c] for c in self._areas - areas if c in self._last})
         last_rdt = next(iter(self._last.values()), {}).get("report_datetime", "")
         new_rdt = next(iter(data.values()), {}).get("report_datetime", "")
         if is_older(new_rdt, last_rdt):
