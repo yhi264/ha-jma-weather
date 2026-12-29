@@ -3,7 +3,7 @@
 **English** | [日本語](README.ja.md)
 
 [![Tests](https://github.com/yhi264/ha-jma-weather/actions/workflows/tests.yml/badge.svg)](https://github.com/yhi264/ha-jma-weather/actions/workflows/tests.yml)
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
+[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 A [Home Assistant](https://www.home-assistant.io/) custom integration that exposes **weather warnings, advisories, and emergency warnings** issued by the **Japan Meteorological Agency (JMA / 気象庁)** for any municipality in Japan.
@@ -27,13 +27,12 @@ It polls the official JMA disaster-prevention XML (R06 集約通報, VPWS50) and
 
 Requires Home Assistant 2024.12 or later (tests run on 2026.12.2).
 
-### HACS (custom repository)
+### HACS
 
-1. HACS → Integrations → ⋮ (top-right) → **Custom repositories**
-2. Add `https://github.com/yhi264/ha-jma-weather` with category **Integration**
-3. Install **JMA Weather**, then restart Home Assistant
+1. Open HACS and search for **JMA Weather (気象庁)** (`yhi264/ha-jma-weather`; other integrations have similar names)
+2. Download it, then restart Home Assistant
 
-> Once this repository is published to the HACS default store, the custom-repository step will no longer be necessary.
+> If it does not show up in the search, add `https://github.com/yhi264/ha-jma-weather` under ⋮ (top-right) → **Custom repositories** with category **Integration**.
 
 ### Manual
 

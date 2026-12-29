@@ -3,7 +3,7 @@
 [English](README.md) | **日本語**
 
 [![Tests](https://github.com/yhi264/ha-jma-weather/actions/workflows/tests.yml/badge.svg)](https://github.com/yhi264/ha-jma-weather/actions/workflows/tests.yml)
-[![HACS Custom](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://hacs.xyz/)
+[![HACS Default](https://img.shields.io/badge/HACS-Default-41BDF5.svg)](https://hacs.xyz/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 気象庁（JMA）の防災情報から、日本国内の任意の市町村の**気象警報・注意報・特別警報**を取得する [Home Assistant](https://www.home-assistant.io/) カスタムインテグレーションです。
@@ -27,13 +27,12 @@
 
 Home Assistant 2024.12 以降が必要です（試験は 2026.12.2 で行っています）。
 
-### HACS（カスタムリポジトリ）
+### HACS
 
-1. HACS → 統合 → ⋮（右上）→ **カスタムリポジトリ**
-2. `https://github.com/yhi264/ha-jma-weather` を種別 **Integration** で追加
-3. **JMA Weather** をインストール → Home Assistant を再起動
+1. HACS を開き、**JMA Weather (気象庁)** を検索（`yhi264/ha-jma-weather`。似た名前の統合があります）
+2. ダウンロード → Home Assistant を再起動
 
-> HACS デフォルトストアに公開された後は、カスタムリポジトリ追加の手順は不要になります。
+> 検索に出ないときは、⋮（右上）→ **カスタムリポジトリ** で `https://github.com/yhi264/ha-jma-weather` を種別 **Integration** で追加してください。
 
 ### 手動
 
